@@ -30,7 +30,7 @@ Non négociables, quel que soit l'avancement des fonctionnalités :
 | Fonctionnalité (barème) | Technique imposée | Implémentation WTR |
 |---|---|---|
 | Salon en direct (2 pts) | WebSocket | Salon chiffré, liste des membres connectés en direct |
-| Interaction en direct (2 pts) | WebSocket | **Rappel de message** : l'auteur demande le retrait pour tous ; le serveur refuse si (a) ce n'est pas l'auteur, (b) plus de 2 minutes se sont écoulées, ou (c) le message a déjà été lu par quelqu'un d'autre (motif renvoyé dans chaque cas) ; sinon le message est marqué `recalledAt` et tout le salon le voit disparaître |
+| Interaction en direct (2 pts) | WebSocket | **Rappel de message** : l'auteur demande le retrait pour tous ; le serveur refuse si (a) ce n'est pas l'auteur, (b) plus de 2 minutes se sont écoulées, ou (c) le message a déjà été lu par quelqu'un d'autre (motif renvoyé dans chaque cas) ; sinon le message est marqué `recalledAt` et tout le salon le voit disparaître. Un message n'est "lu" que si la fenêtre du lecteur est active (a le focus), autrement tout serait lu instantanément et le rappel ne marcherait jamais |
 | Fil d'actualités (1 pt) | SSE | Bulletin de sécurité publié par l'admin, poussé en direct |
 | Notifications (2 pts) | SSE | Nouveau message, ajout à un salon, nouvelle connexion détectée — un seul flux SSE global ouvert dès le login, actif sur toutes les pages |
 | Publication d'actualités (1 pt) | SSE | Admin publie une entrée du bulletin |
@@ -44,45 +44,45 @@ Contrainte respectée : aucun polling/long-polling ; socket.io configuré en tra
 - *Fil d'actualités / notifications / dashboard → SSE* : flux strictement unidirectionnel serveur → client, pas besoin que le client réponde sur ce canal ; SSE est plus léger qu'un WebSocket et se reconnecte nativement en cas de coupure.
 - Ce qui circule concrètement n'est jamais le texte en clair : uniquement du ciphertext + nonce pour les messages, et des métadonnées (compteurs, horodatages, identifiants) pour le fil d'actualités/dashboard/notifications.
 
-## 5. Bonus ciblés (2 pts sur 3)
+## 5. Bonus ciblés (3 pts sur 3)
 
 - **« En train d'écrire »** — éphémère, uniquement via socket.io, pas de persistance.
 - **Messages privés** — un salon `DIRECT` à exactement 2 membres (même modèle que les salons de groupe, aucune duplication de code).
 - **Images chiffrées** — fichier chiffré côté client (AES-GCM, même clé de salon) puis envoyé en binaire sur le WebSocket, jamais d'upload HTTP séparé.
 - **Reprise après coupure** — à la reconnexion (détectée par socket.io, reconnexion automatique), le client **rejoint automatiquement tous ses salons sans action manuelle**, puis récupère le ciphertext des messages envoyés pendant son absence et les déchiffre localement avec la clé de salon déjà en cache.
 
-**Site déployé (1 pt, non tranché)** — reste à choisir un hébergeur qui garde les connexions WebSocket/SSE ouvertes (beaucoup de PaaS gratuits les coupent après ~30s). Pistes : Railway/Render (plan avec connexions longues) ou VPS (Hetzner/OVH) avec Docker direct. À trancher avant la fin du projet.
+**Site déployé (1 pt)** : un VPS avec Docker, et Caddy devant pour le HTTPS. Pas de PaaS gratuit, beaucoup coupent les connexions longues (WebSocket et SSE).
 
 Rappel : un bonus non présenté en soutenance n'est pas validé, même s'il est codé — tous les bonus ciblés doivent faire partie du script de démo.
 
 ## 6. Création de salon et invitations
 
 - N'importe quel **user** peut créer un salon de groupe.
-- Pour inviter quelqu'un : le créateur (ou un membre) saisit le pseudo/email du nouvel arrivant. Un membre déjà connecté rechiffre la clé du salon avec la clé publique du nouvel arrivant et l'envoie au serveur, qui crée sa `RoomMembership`.
-- Conséquence assumée : inviter quelqu'un nécessite qu'au moins un membre existant soit en ligne au moment de l'invitation (sinon, mettre l'invitation en attente et la compléter à la prochaine connexion d'un membre).
+- On rejoint un salon uniquement sur invitation d'un membre : il saisit le pseudo ou l'email du nouvel arrivant, son navigateur chiffre la clé du salon avec la clé publique de l'invité, puis l'envoie au serveur qui crée la `RoomMembership`.
+- L'invitant est forcément en ligne et possède la clé, donc aucune invitation en attente à gérer.
 
 ## 7. Sécurité (niveau "renforcé")
 
-En plus du chiffrement E2E demandé par le sujet :
+En plus du chiffrement E2E, qui est notre thème (le sujet ne le demande pas) :
 - Hash des mots de passe en **argon2** (pas bcrypt).
 - **Rate limiting** sur les tentatives de login (anti brute-force).
-- **Expiration de session** (JWT à durée de vie courte + refresh, ou simple expiration côté serveur).
+- **Session** : JWT de 8h dans un cookie httpOnly, sans refresh token. Le cookie part tout seul avec fetch, EventSource et WebSocket.
 
 Ces points donnent un angle supplémentaire pour "Choix techniques" en soutenance, sans ajouter de fonctionnalité visible à démontrer.
 
 ## 8. Modèle de données (résumé — voir `backend/prisma/schema.prisma`)
 
-- `User` — email, mot de passe (hash), rôle, clé publique ECDH.
+- `User` : email, mot de passe (hash), rôle, clé publique ECDH (`publicKey`) et clé privée chiffrée avec une clé dérivée du mot de passe (`encryptedPrivateKey`, `privateKeyNonce`, `privateKeySalt`).
 - `Room` — type `GROUP` | `DIRECT`.
-- `RoomMembership` — clé de salon chiffrée pour ce membre (`wrappedKey`), `bannedAt`.
+- `RoomMembership` : clé de salon chiffrée pour ce membre (`wrappedKey`, `wrappedKeyNonce`), membre qui l'a chiffrée (`wrappedById`), `bannedAt`.
 - `Message` — `ciphertext`, `nonce`, `recalledAt`.
-- `MessageRead` — une ligne par (message, lecteur), sert à la règle de rappel.
+- `MessageRead` : une ligne par (message, lecteur), créée seulement quand la fenêtre du lecteur est active, sert à la règle de rappel.
 - `News` — bulletin admin, en clair (pas de salon, pas de E2E nécessaire).
 - `Notification` — type + payload JSON.
 
 ## 9. Fixtures et comptes de test
 
-Deux comptes de démo (un par rôle) avec des **clés ECDH déterministes générées par le script de seed** — documentées dans le README comme les identifiants de test. C'est une entorse assumée et documentée au modèle zero-knowledge, strictement limitée à ces deux comptes, pour que `docker compose up` affiche immédiatement du contenu lisible plutôt que des salons vides.
+Deux comptes de démo (un par rôle : admin et alice), plus bob en complément. Leurs clés ECDH sont générées par le script de seed, puis la clé privée est chiffrée avec le mot de passe du compte, comme pour n'importe quel utilisateur. C'est une entorse assumée au modèle zero-knowledge (le seed voit ces clés privées au moment de les créer), strictement limitée aux comptes de test, pour que `docker compose up` affiche immédiatement du contenu lisible plutôt que des salons vides.
 
 Pour couvrir "toutes les fonctionnalités attendues" dès le premier lancement, le seed doit fournir :
 - un salon de groupe avec au moins 2 users membres et un historique de messages ;
@@ -94,6 +94,5 @@ Pour couvrir "toutes les fonctionnalités attendues" dès le premier lancement, 
 ## 10. Points de vigilance
 
 - Vérifier que SSE et WebSocket survivent au déploiement choisi (certains hébergeurs coupent les connexions longues — explicitement signalé dans le sujet).
-- La démonstration se fait sur deux navigateurs différents = deux comptes différents (pas le même compte dans deux navigateurs), ce qui évite tout problème de synchronisation multi-appareil des clés privées.
 - Les messages privés "ouverts dans plusieurs onglets" fonctionnent nativement : les onglets d'un même navigateur partagent le même stockage de clé (IndexedDB/localStorage).
 - La démonstration finale doit couvrir *toutes* les fonctionnalités notées avec les comptes de test, sur deux navigateurs ouverts en même temps (exigence explicite du barème de soutenance).
