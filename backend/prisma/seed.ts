@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import argon2 from "argon2";
 import { prisma } from "../src/db.js";
 import { Role } from "../src/generated/prisma/client.js";
 
@@ -11,7 +11,7 @@ const accounts = [
 
 async function main() {
   for (const { password, ...account } of accounts) {
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await argon2.hash(password);
     await prisma.user.upsert({
       where: { email: account.email },
       update: { username: account.username, role: account.role, passwordHash },

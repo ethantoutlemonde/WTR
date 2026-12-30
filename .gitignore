@@ -13,3 +13,6 @@ dist/
 .idea/
 .vscode/
 *.log
+
+# Claude Code
+CLAUDE.md
