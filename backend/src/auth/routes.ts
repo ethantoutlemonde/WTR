@@ -1,5 +1,6 @@
 import argon2 from "argon2";
 import { Router, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import type { User } from "../generated/prisma/client.js";
@@ -67,7 +68,15 @@ authRouter.post("/register", async (req, res) => {
   res.status(201).json({ user: pickReturnedUserFields(user) });
 });
 
-authRouter.post("/login", async (req, res) => {
+// seuls les echecs comptent, pour pas se bloquer pendant la demo
+const loginRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  message: { error: "Trop de tentatives, réessaie dans 15 minutes" },
+});
+
+authRouter.post("/login", loginRateLimiter, async (req, res) => {
   const { email, password } = loginSchema.parse(req.body);
   const user = await prisma.user.findUnique({ where: { email } });
 

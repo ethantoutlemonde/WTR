@@ -7,6 +7,9 @@ import { errorHandler, notFound } from "./middlewares/error.js";
 
 export const app = express();
 
+// sinon derriere Caddy tout le monde partage la meme ip
+app.set("trust proxy", 1);
+
 app.use(cors(config.cors));
 app.use(express.json());
 
