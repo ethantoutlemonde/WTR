@@ -45,6 +45,24 @@ const rooms = [
   },
 ];
 
+const securityBulletins = [
+  {
+    title: "Mises à jour à installer avant vendredi",
+    content: "Une faille corrigée touche les navigateurs. Mettez le vôtre à jour puis redémarrez votre poste.",
+    minutesAgo: 2900,
+  },
+  {
+    title: "Campagne d'hameçonnage en cours",
+    content: "Des emails imitent le support et demandent votre mot de passe. Ne cliquez pas, signalez-les.",
+    minutesAgo: 1450,
+  },
+  {
+    title: "Connexions suspectes bloquées",
+    content: "Une adresse a multiplié les essais de connexion cette nuit. Elle est bloquée, aucun compte n'est touché.",
+    minutesAgo: 110,
+  },
+];
+
 async function buildUser({ password, ...account }: (typeof accounts)[number]) {
   const { publicKey, privateKey } = await generateIdentityKeyPair();
   const data = {
@@ -118,6 +136,16 @@ async function main() {
     await transaction.user.createMany({ data: users.map((user) => user.data) });
     for (const roomData of roomsData) {
       await transaction.room.create({ data: roomData });
+    }
+    for (const { title, content, minutesAgo } of securityBulletins) {
+      await transaction.news.create({
+        data: {
+          title,
+          content,
+          publishedAt: getDateMinutesAgo(minutesAgo),
+          author: { connect: { username: "admin" } },
+        },
+      });
     }
   });
 

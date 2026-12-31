@@ -10,6 +10,6 @@ streamRouter.get("/", requireUser, async (_req, res) => {
   res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform" });
   res.flushHeaders();
   addStreamClient(res.locals.currentUser, res);
-  // apres l'ajout : une actu publiee pendant la requete arrive quand meme par news:new
+  // apres l'ajout, pour rien rater de ce qui sera publie ensuite
   sendToStream(res, "news:list", await findLatestNews());
 });
