@@ -5,6 +5,7 @@ import type { User } from "../generated/prisma/client.js";
 import { findCurrentUser } from "../middlewares/auth.js";
 import { HttpError } from "../middlewares/error.js";
 import { registerMessageEvents } from "./messageEvents.js";
+import { addUserSocket, removeUserSocket, sendPresenceToUserRooms } from "./presence.js";
 import { getUserChannelName } from "./roomAccess.js";
 import { joinActiveRooms, registerRoomEvents } from "./roomEvents.js";
 
@@ -34,14 +35,24 @@ export function createSocketServer(httpServer: HttpServer) {
     // pour viser tous les onglets d'une meme personne
     socket.join(getUserChannelName(currentUser.id));
     console.log(`[ws] connected ${socket.id} (${currentUser.username})`);
+    const isFirstSocket = addUserSocket(currentUser.id, socket.id);
     socket.on("disconnect", (reason) => {
       console.log(`[ws] disconnected ${socket.id} (${reason})`);
+      if (removeUserSocket(currentUser.id, socket.id)) {
+        sendPresenceToUserRooms(io, currentUser.id);
+      }
     });
     registerRoomEvents(io, socket);
     registerMessageEvents(io, socket);
 
     // apres tous les socket.on et sans await avant, sinon on perd les 1ers messages
-    joinActiveRooms(socket, currentUser.id).catch((error) => console.error("[ws] join rooms", error));
+    joinActiveRooms(socket, currentUser.id)
+      .then(() => {
+        if (isFirstSocket) {
+          return sendPresenceToUserRooms(io, currentUser.id);
+        }
+      })
+      .catch((error) => console.error("[ws] join rooms", error));
   });
 
   return io;

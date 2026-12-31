@@ -4,6 +4,7 @@ import { prisma } from "../db.js";
 import { RoomType, type Prisma, type User } from "../generated/prisma/client.js";
 import { handleSocketEvent, RefusedActionError } from "./handleSocketEvent.js";
 import { messageDetailsToInclude, toClientMessage } from "./messageEvents.js";
+import { filterOnlineUserIds, sendPresenceUpdate } from "./presence.js";
 import { getActiveMembership, getRoomChannelName, getUserChannelName } from "./roomAccess.js";
 
 // la cle du salon chiffree pour une personne
@@ -80,6 +81,7 @@ export function registerRoomEvents(io: Server, socket: Socket) {
     const userChannelName = getUserChannelName(currentUser.id);
     io.in(userChannelName).socketsJoin(getRoomChannelName(createdRoom.id));
     io.to(userChannelName).emit("room:added", createdRoom);
+    await sendPresenceUpdate(io, createdRoom.id);
 
     return createdRoom;
   });
@@ -100,8 +102,11 @@ export function registerRoomEvents(io: Server, socket: Socket) {
       include: messageDetailsToInclude,
     });
 
+    const members = memberships.map((membership) => membership.user);
+
     return {
-      members: memberships.map((membership) => membership.user),
+      members,
+      onlineUserIds: filterOnlineUserIds(members.map((member) => member.id)),
       messages: latestMessages.reverse().map(toClientMessage),
     };
   });
@@ -146,6 +151,7 @@ export function registerRoomEvents(io: Server, socket: Socket) {
     io.in(invitedChannelName).socketsJoin(roomChannelName);
     io.to(invitedChannelName).emit("room:added", toClientRoom(membership));
     io.to(roomChannelName).emit("member:added", { roomId, member });
+    await sendPresenceUpdate(io, roomId);
 
     return member;
   });
