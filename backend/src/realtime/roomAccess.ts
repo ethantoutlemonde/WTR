@@ -13,7 +13,10 @@ export function getRoomChannelName(roomId: string) {
 
 // a appeler avant toute action dans un salon
 export async function getActiveMembership(roomId: string, userId: string) {
-  const membership = await prisma.roomMembership.findUnique({ where: { roomId_userId: { roomId, userId } } });
+  const membership = await prisma.roomMembership.findUnique({
+    where: { roomId_userId: { roomId, userId } },
+    include: { room: true },
+  });
   if (!membership || membership.bannedAt) {
     throw new RefusedActionError("Tu n'as pas accès à ce salon");
   }

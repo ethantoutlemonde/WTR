@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import ConnectionBanner from "@/components/ConnectionBanner";
 import Navigation from "@/components/Navigation";
+import RoomsProvider from "@/providers/RoomsProvider";
 import SessionProvider from "@/providers/SessionProvider";
 import SocketProvider from "@/providers/SocketProvider";
 
@@ -9,12 +10,14 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <SessionProvider>
       <SocketProvider>
-        {/* usePathname : sinon le build casse sur les routes dynamiques */}
-        <Suspense>
-          <Navigation />
-        </Suspense>
-        <ConnectionBanner />
-        {children}
+        <RoomsProvider>
+          {/* usePathname : sinon le build casse sur les routes dynamiques */}
+          <Suspense>
+            <Navigation />
+          </Suspense>
+          <ConnectionBanner />
+          {children}
+        </RoomsProvider>
       </SocketProvider>
     </SessionProvider>
   );

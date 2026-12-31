@@ -1,6 +1,7 @@
 // memes parametres que backend/prisma/seedCrypto.ts, a garder synchro
 const PBKDF2_ITERATIONS = 600_000;
 const ECDH_ALGORITHM = { name: "ECDH", namedCurve: "P-256" };
+const AES_ALGORITHM = { name: "AES-GCM", length: 256 };
 
 export type EncryptedPrivateKey = {
   encryptedPrivateKey: string;
@@ -47,7 +48,7 @@ async function deriveKeyFromPassword(password: string, salt: Uint8Array<ArrayBuf
   return crypto.subtle.deriveKey(
     { name: "PBKDF2", hash: "SHA-256", salt, iterations: PBKDF2_ITERATIONS },
     passwordKey,
-    { name: "AES-GCM", length: 256 },
+    AES_ALGORITHM,
     false,
     ["encrypt", "decrypt"],
   );
@@ -82,4 +83,41 @@ export async function decryptPrivateKeyWithPassword(
   );
 
   return importPrivateKeyFromJson(new TextDecoder().decode(privateKeyBytes));
+}
+
+export function generateRoomKey() {
+  // extractable : il faudra la rechiffrer pour chaque invite
+  return crypto.subtle.generateKey(AES_ALGORITHM, true, ["encrypt", "decrypt"]);
+}
+
+// secret commun ECDH : ma cle privee + la cle publique de l'autre (ou la mienne)
+async function deriveSharedKey(myPrivateKey: CryptoKey, otherPublicKeyJson: string) {
+  const otherPublicKey = await crypto.subtle.importKey("jwk", JSON.parse(otherPublicKeyJson), ECDH_ALGORITHM, false, []);
+  return crypto.subtle.deriveKey(
+    { name: "ECDH", public: otherPublicKey },
+    myPrivateKey,
+    AES_ALGORITHM,
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+export async function wrapRoomKey(roomKey: CryptoKey, myPrivateKey: CryptoKey, recipientPublicKeyJson: string) {
+  const sharedKey = await deriveSharedKey(myPrivateKey, recipientPublicKeyJson);
+  const rawRoomKey = await crypto.subtle.exportKey("raw", roomKey);
+  const { ciphertext, nonce } = await encryptBytes(sharedKey, new Uint8Array(rawRoomKey));
+
+  return { wrappedKey: encodeBase64(ciphertext), wrappedKeyNonce: encodeBase64(nonce) };
+}
+
+export async function unwrapRoomKey(
+  wrappedKey: string,
+  wrappedKeyNonce: string,
+  myPrivateKey: CryptoKey,
+  wrapperPublicKeyJson: string,
+) {
+  const sharedKey = await deriveSharedKey(myPrivateKey, wrapperPublicKeyJson);
+  const rawRoomKey = await decryptBytes(sharedKey, decodeBase64(wrappedKey), decodeBase64(wrappedKeyNonce));
+
+  return crypto.subtle.importKey("raw", rawRoomKey, AES_ALGORITHM, true, ["encrypt", "decrypt"]);
 }

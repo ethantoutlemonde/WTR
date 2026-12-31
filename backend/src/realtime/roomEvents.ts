@@ -3,19 +3,23 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { RoomType, type Prisma, type User } from "../generated/prisma/client.js";
 import { handleSocketEvent, RefusedActionError } from "./handleSocketEvent.js";
-import { getRoomChannelName, getUserChannelName } from "./roomAccess.js";
+import { getActiveMembership, getRoomChannelName, getUserChannelName } from "./roomAccess.js";
+
+// la cle du salon chiffree pour une personne
+const memberKeySchema = z.object({
+  userId: z.string(),
+  wrappedKey: z.string().min(1).max(200),
+  wrappedKeyNonce: z.string().min(1).max(200),
+});
 
 const createRoomSchema = z.object({
   type: z.literal(RoomType.GROUP),
   name: z.string().trim(),
-  members: z.array(
-    z.object({
-      userId: z.string(),
-      wrappedKey: z.string().min(1).max(200),
-      wrappedKeyNonce: z.string().min(1).max(200),
-    }),
-  ),
+  members: z.array(memberKeySchema),
 });
+
+const inviteMemberSchema = memberKeySchema.extend({ roomId: z.string() });
+const findUserSchema = z.object({ emailOrUsername: z.string().trim() });
 
 const roomDetailsToInclude = { room: true, wrappedBy: { select: { publicKey: true } } } as const;
 type MembershipWithRoom = Prisma.RoomMembershipGetPayload<{ include: typeof roomDetailsToInclude }>;
@@ -75,5 +79,49 @@ export function registerRoomEvents(io: Server, socket: Socket) {
     io.to(userChannelName).emit("room:added", createdRoom);
 
     return createdRoom;
+  });
+
+  // recherche exacte, pour pas pouvoir lister tous les comptes
+  handleSocketEvent(socket, "user:find", findUserSchema, async ({ emailOrUsername }) => {
+    const foundUser = await prisma.user.findFirst({
+      where: { OR: [{ email: emailOrUsername.toLowerCase() }, { username: emailOrUsername }] },
+      select: { id: true, username: true, publicKey: true },
+    });
+    if (!foundUser) {
+      throw new RefusedActionError("Personne introuvable");
+    }
+    return foundUser;
+  });
+
+  handleSocketEvent(socket, "room:invite", inviteMemberSchema, async ({ roomId, userId, ...wrappedRoomKey }) => {
+    const { room } = await getActiveMembership(roomId, currentUser.id);
+    if (room.type !== RoomType.GROUP) {
+      throw new RefusedActionError("Pas d'invitation dans une conversation privée");
+    }
+
+    const invitedUser = await prisma.user.findUnique({ where: { id: userId } });
+    if (!invitedUser) {
+      throw new RefusedActionError("Personne introuvable");
+    }
+    const existingMembership = await prisma.roomMembership.findUnique({
+      where: { roomId_userId: { roomId, userId } },
+    });
+    if (existingMembership) {
+      throw new RefusedActionError(existingMembership.bannedAt ? "Cette personne est exclue du salon" : "Déjà membre");
+    }
+
+    const membership = await prisma.roomMembership.create({
+      data: { roomId, userId, wrappedById: currentUser.id, ...wrappedRoomKey },
+      include: roomDetailsToInclude,
+    });
+
+    const invitedChannelName = getUserChannelName(userId);
+    const roomChannelName = getRoomChannelName(roomId);
+    const member = { id: invitedUser.id, username: invitedUser.username };
+    io.in(invitedChannelName).socketsJoin(roomChannelName);
+    io.to(invitedChannelName).emit("room:added", toClientRoom(membership));
+    io.to(roomChannelName).emit("member:added", { roomId, member });
+
+    return member;
   });
 }
