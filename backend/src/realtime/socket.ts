@@ -4,6 +4,8 @@ import { config } from "../config.js";
 import type { User } from "../generated/prisma/client.js";
 import { findCurrentUser } from "../middlewares/auth.js";
 import { HttpError } from "../middlewares/error.js";
+import { getUserChannelName } from "./roomAccess.js";
+import { joinActiveRooms, registerRoomEvents } from "./roomEvents.js";
 
 export function createSocketServer(httpServer: HttpServer) {
   // socket.io starts with long polling by default, which the project forbids.
@@ -29,11 +31,15 @@ export function createSocketServer(httpServer: HttpServer) {
   io.on("connection", (socket) => {
     const currentUser: User = socket.data.user;
     // pour viser tous les onglets d'une meme personne
-    socket.join(`user:${currentUser.id}`);
+    socket.join(getUserChannelName(currentUser.id));
     console.log(`[ws] connected ${socket.id} (${currentUser.username})`);
     socket.on("disconnect", (reason) => {
       console.log(`[ws] disconnected ${socket.id} (${reason})`);
     });
+    registerRoomEvents(io, socket);
+
+    // apres tous les socket.on et sans await avant, sinon on perd les 1ers messages
+    joinActiveRooms(socket, currentUser.id).catch((error) => console.error("[ws] join rooms", error));
   });
 
   return io;

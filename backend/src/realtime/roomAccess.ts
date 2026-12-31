@@ -1,0 +1,21 @@
+import { prisma } from "../db.js";
+import { RefusedActionError } from "./handleSocketEvent.js";
+
+// tous les onglets d'une personne
+export function getUserChannelName(userId: string) {
+  return `user:${userId}`;
+}
+
+// tous les membres connectes d'un salon
+export function getRoomChannelName(roomId: string) {
+  return `room:${roomId}`;
+}
+
+// a appeler avant toute action dans un salon
+export async function getActiveMembership(roomId: string, userId: string) {
+  const membership = await prisma.roomMembership.findUnique({ where: { roomId_userId: { roomId, userId } } });
+  if (!membership || membership.bannedAt) {
+    throw new RefusedActionError("Tu n'as pas accès à ce salon");
+  }
+  return membership;
+}

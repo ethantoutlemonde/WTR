@@ -1,0 +1,79 @@
+import type { Server, Socket } from "socket.io";
+import { z } from "zod";
+import { prisma } from "../db.js";
+import { RoomType, type Prisma, type User } from "../generated/prisma/client.js";
+import { handleSocketEvent, RefusedActionError } from "./handleSocketEvent.js";
+import { getRoomChannelName, getUserChannelName } from "./roomAccess.js";
+
+const createRoomSchema = z.object({
+  type: z.literal(RoomType.GROUP),
+  name: z.string().trim(),
+  members: z.array(
+    z.object({
+      userId: z.string(),
+      wrappedKey: z.string().min(1).max(200),
+      wrappedKeyNonce: z.string().min(1).max(200),
+    }),
+  ),
+});
+
+const roomDetailsToInclude = { room: true, wrappedBy: { select: { publicKey: true } } } as const;
+type MembershipWithRoom = Prisma.RoomMembershipGetPayload<{ include: typeof roomDetailsToInclude }>;
+
+// meme format pour room:list et room:added
+function toClientRoom({ room, wrappedKey, wrappedKeyNonce, wrappedBy }: MembershipWithRoom) {
+  const { id, name, type } = room;
+  return { id, name, type, wrappedKey, wrappedKeyNonce, wrapperPublicKey: wrappedBy.publicKey };
+}
+
+function findActiveMemberships(userId: string) {
+  return prisma.roomMembership.findMany({
+    where: { userId, bannedAt: null },
+    include: roomDetailsToInclude,
+    orderBy: { room: { createdAt: "asc" } },
+  });
+}
+
+export async function joinActiveRooms(socket: Socket, userId: string) {
+  const memberships = await findActiveMemberships(userId);
+  await socket.join(memberships.map((membership) => getRoomChannelName(membership.roomId)));
+}
+
+export function registerRoomEvents(io: Server, socket: Socket) {
+  const currentUser: User = socket.data.user;
+
+  handleSocketEvent(socket, "room:list", z.unknown(), async () => {
+    const memberships = await findActiveMemberships(currentUser.id);
+    return memberships.map(toClientRoom);
+  });
+
+  handleSocketEvent(socket, "room:create", createRoomSchema, async ({ type, name, members }) => {
+    if (name.length < 1 || name.length > 50) {
+      throw new RefusedActionError("Le nom doit faire entre 1 et 50 caractères");
+    }
+    // a la creation y'a que moi, les autres arrivent par invitation
+    const [creator] = members;
+    if (members.length !== 1 || creator.userId !== currentUser.id) {
+      throw new RefusedActionError("Un nouveau salon ne contient que toi");
+    }
+
+    const membership = await prisma.roomMembership.create({
+      data: {
+        room: { create: { name, type } },
+        user: { connect: { id: currentUser.id } },
+        wrappedBy: { connect: { id: currentUser.id } },
+        wrappedKey: creator.wrappedKey,
+        wrappedKeyNonce: creator.wrappedKeyNonce,
+      },
+      include: roomDetailsToInclude,
+    });
+    const createdRoom = toClientRoom(membership);
+
+    // tous mes onglets, pas que celui qui a cree
+    const userChannelName = getUserChannelName(currentUser.id);
+    io.in(userChannelName).socketsJoin(getRoomChannelName(createdRoom.id));
+    io.to(userChannelName).emit("room:added", createdRoom);
+
+    return createdRoom;
+  });
+}
