@@ -4,6 +4,7 @@ import { authRouter } from "./auth/routes.js";
 import { config } from "./config.js";
 import { prisma } from "./db.js";
 import { errorHandler, notFound } from "./middlewares/error.js";
+import { newsRouter } from "./news/routes.js";
 import { streamRouter } from "./stream/routes.js";
 
 export const app = express();
@@ -20,6 +21,7 @@ app.get("/api/health", async (_req, res) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api/news", newsRouter);
 app.use("/api/stream", streamRouter);
 
 app.use(notFound);

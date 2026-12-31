@@ -27,11 +27,15 @@ export function addStreamClient(user: User, response: Response) {
   });
 }
 
+// pour un seul flux, par ex ce qu'on envoie a l'ouverture
+export function sendToStream(response: Response, eventName: string, data: unknown) {
+  response.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
 function sendToClients(isRecipient: (user: User) => boolean, eventName: string, data: unknown) {
-  const streamEvent = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const { user, response } of streamClients) {
     if (isRecipient(user)) {
-      response.write(streamEvent);
+      sendToStream(response, eventName, data);
     }
   }
 }

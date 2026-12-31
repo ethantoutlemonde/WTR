@@ -34,6 +34,7 @@ model User {
   memberships RoomMembership[] @relation("member")
   wrappedKeys RoomMembership[] @relation("wrappedBy")
   messages    Message[]
+  news        News[]
 }
 
 model Room {
@@ -80,4 +81,15 @@ model Message {
   sender User @relation(fields: [senderId], references: [id])
 
   @@index([roomId, sentAt])
+}
+
+// bulletin d'un admin, en clair : tout le monde le lit
+model News {
+  id          String   @id @default(cuid())
+  title       String
+  content     String
+  authorId    String
+  publishedAt DateTime @default(now())
+
+  author User @relation(fields: [authorId], references: [id])
 }
