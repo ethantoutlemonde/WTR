@@ -4,7 +4,7 @@ import { prisma } from "../db.js";
 import { Role } from "../generated/prisma/client.js";
 import { HttpError } from "./error.js";
 
-async function findCurrentUser(cookieHeader: string | undefined) {
+export async function findCurrentUser(cookieHeader: string | undefined) {
   const session = getSessionFromCookieHeader(cookieHeader);
   // on relit en base : apres un reset le cookie est encore valide mais le compte existe plus
   const currentUser = session && (await prisma.user.findUnique({ where: { id: session.userId } }));

@@ -1,6 +1,9 @@
 import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
 import { config } from "../config.js";
+import type { User } from "../generated/prisma/client.js";
+import { findCurrentUser } from "../middlewares/auth.js";
+import { HttpError } from "../middlewares/error.js";
 
 export function createSocketServer(httpServer: HttpServer) {
   // socket.io starts with long polling by default, which the project forbids.
@@ -9,8 +12,25 @@ export function createSocketServer(httpServer: HttpServer) {
     cors: config.cors,
   });
 
+  io.use(async (socket, next) => {
+    try {
+      // meme controle que le http : cookie valide et compte toujours en base
+      socket.data.user = await findCurrentUser(socket.request.headers.cookie);
+      next();
+    } catch (error) {
+      // un refus normal on s'en fiche, mais pas une base en panne
+      if (!(error instanceof HttpError)) {
+        console.error("[ws] auth", error);
+      }
+      next(new Error("Connexion requise"));
+    }
+  });
+
   io.on("connection", (socket) => {
-    console.log(`[ws] connected ${socket.id}`);
+    const currentUser: User = socket.data.user;
+    // pour viser tous les onglets d'une meme personne
+    socket.join(`user:${currentUser.id}`);
+    console.log(`[ws] connected ${socket.id} (${currentUser.username})`);
     socket.on("disconnect", (reason) => {
       console.log(`[ws] disconnected ${socket.id} (${reason})`);
     });
