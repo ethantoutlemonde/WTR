@@ -1,7 +1,13 @@
 import argon2 from "argon2";
 import { prisma } from "../src/db.js";
-import { Role } from "../src/generated/prisma/client.js";
-import { encryptPrivateKeyWithPassword, generateIdentityKeyPair } from "./seedCrypto.js";
+import { Role, RoomType } from "../src/generated/prisma/client.js";
+import {
+  encryptPrivateKeyWithPassword,
+  encryptText,
+  generateIdentityKeyPair,
+  generateRoomKey,
+  wrapRoomKey,
+} from "./seedCrypto.js";
 
 // comptes de test (aussi dans le README)
 const accounts = [
@@ -10,14 +16,79 @@ const accounts = [
   { email: "bob@wtr.local", username: "bob", password: "user1234", role: Role.USER },
 ];
 
-async function buildUserData({ password, ...account }: (typeof accounts)[number]) {
-  const { publicKey, privateKey } = await generateIdentityKeyPair();
+// l'admin est pas dans "Equipe securite" : il voit l'activite mais peut rien lire
+const rooms = [
+  {
+    name: "General",
+    creatorName: "admin",
+    memberNames: ["admin", "alice", "bob"],
+    messages: [
+      { senderName: "admin", minutesAgo: 290, text: "Bonjour à tous, ce salon sert aux annonces de l'équipe." },
+      { senderName: "alice", minutesAgo: 285, text: "Salut ! Tout s'affiche bien de mon côté." },
+      { senderName: "bob", minutesAgo: 270, text: "Hello, pareil ici. On fait le point cet après-midi ?" },
+      { senderName: "admin", minutesAgo: 200, text: "Oui. Pensez à mettre à jour vos postes avant vendredi." },
+      { senderName: "alice", minutesAgo: 90, text: "C'est fait pour le mien." },
+      { senderName: "bob", minutesAgo: 45, text: "Le mien redémarre, je confirme juste après." },
+    ],
+  },
+  {
+    name: "Equipe securite",
+    creatorName: "alice",
+    memberNames: ["alice", "bob"],
+    messages: [
+      { senderName: "alice", minutesAgo: 180, text: "Plusieurs connexions ratées sur le serveur cette nuit." },
+      { senderName: "bob", minutesAgo: 175, text: "Depuis la même adresse ?" },
+      { senderName: "alice", minutesAgo: 170, text: "Oui, toujours la même. La limite d'essais a bien tenu." },
+      { senderName: "bob", minutesAgo: 120, text: "Je la bloque au niveau du pare-feu." },
+      { senderName: "alice", minutesAgo: 30, text: "Parfait, je le note dans le compte rendu." },
+    ],
+  },
+];
 
-  return {
+async function buildUser({ password, ...account }: (typeof accounts)[number]) {
+  const { publicKey, privateKey } = await generateIdentityKeyPair();
+  const data = {
     ...account,
     passwordHash: await argon2.hash(password),
     publicKey: JSON.stringify(await crypto.subtle.exportKey("jwk", publicKey)),
     ...(await encryptPrivateKeyWithPassword(privateKey, password)),
+  };
+
+  // les cles en clair servent juste a fabriquer les salons
+  return { username: account.username, publicKey, privateKey, data };
+}
+
+function getDateMinutesAgo(minutes: number) {
+  return new Date(Date.now() - minutes * 60_000);
+}
+
+async function buildRoomData(room: (typeof rooms)[number], users: Awaited<ReturnType<typeof buildUser>>[]) {
+  const findUser = (username: string) => users.find((user) => user.username === username)!;
+  const roomKey = await generateRoomKey();
+  const creator = findUser(room.creatorName);
+
+  const memberships = await Promise.all(
+    room.memberNames.map(async (memberName) => ({
+      user: { connect: { username: memberName } },
+      wrappedBy: { connect: { username: creator.username } },
+      ...(await wrapRoomKey(roomKey, creator.privateKey, findUser(memberName).publicKey)),
+    })),
+  );
+  const messages = await Promise.all(
+    room.messages.map(async ({ senderName, minutesAgo, text }) => ({
+      sender: { connect: { username: senderName } },
+      sentAt: getDateMinutesAgo(minutesAgo),
+      ...(await encryptText(roomKey, text)),
+    })),
+  );
+
+  return {
+    name: room.name,
+    type: RoomType.GROUP,
+    // cree juste avant son 1er message, ca donne aussi l'ordre de la liste
+    createdAt: getDateMinutesAgo(room.messages[0].minutesAgo + 5),
+    memberships: { create: memberships },
+    messages: { create: messages },
   };
 }
 
@@ -31,7 +102,8 @@ async function main() {
   }
 
   // prepare avant la transaction : le chiffrement est lent et elle a un timeout
-  const usersData = await Promise.all(accounts.map(buildUserData));
+  const users = await Promise.all(accounts.map(buildUser));
+  const roomsData = await Promise.all(rooms.map((room) => buildRoomData(room, users)));
 
   // tout ou rien, pour jamais avoir une base a moitie remplie
   await prisma.$transaction(async (transaction) => {
@@ -42,7 +114,10 @@ async function main() {
       await transaction.room.deleteMany();
       await transaction.user.deleteMany();
     }
-    await transaction.user.createMany({ data: usersData });
+    await transaction.user.createMany({ data: users.map((user) => user.data) });
+    for (const roomData of roomsData) {
+      await transaction.room.create({ data: roomData });
+    }
   });
 
   for (const { role, email, password } of accounts) {
