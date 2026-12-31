@@ -1,11 +1,11 @@
-import { exportPrivateKeyToJson, importPrivateKeyFromJson } from "./crypto";
+import { exportKeyToJson, importPrivateKeyFromJson } from "./crypto";
 
 function getPrivateKeyStorageName(userId: string) {
   return `privateKey:${userId}`;
 }
 
 export async function savePrivateKey(userId: string, privateKey: CryptoKey) {
-  localStorage.setItem(getPrivateKeyStorageName(userId), await exportPrivateKeyToJson(privateKey));
+  localStorage.setItem(getPrivateKeyStorageName(userId), await exportKeyToJson(privateKey));
 }
 
 export async function loadPrivateKey(userId: string) {

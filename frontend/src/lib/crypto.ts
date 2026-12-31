@@ -32,8 +32,8 @@ export function generateIdentityKeyPair() {
   return crypto.subtle.generateKey(ECDH_ALGORITHM, true, ["deriveKey"]);
 }
 
-export async function exportPrivateKeyToJson(privateKey: CryptoKey) {
-  return JSON.stringify(await crypto.subtle.exportKey("jwk", privateKey));
+export async function exportKeyToJson(key: CryptoKey) {
+  return JSON.stringify(await crypto.subtle.exportKey("jwk", key));
 }
 
 export function importPrivateKeyFromJson(privateKeyJson: string) {
@@ -59,7 +59,7 @@ export async function encryptPrivateKeyWithPassword(
 ): Promise<EncryptedPrivateKey> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const passwordKey = await deriveKeyFromPassword(password, salt);
-  const privateKeyJson = await exportPrivateKeyToJson(privateKey);
+  const privateKeyJson = await exportKeyToJson(privateKey);
   const { ciphertext, nonce } = await encryptBytes(passwordKey, new TextEncoder().encode(privateKeyJson));
 
   return {
