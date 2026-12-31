@@ -4,6 +4,7 @@ import { config } from "../config.js";
 import type { User } from "../generated/prisma/client.js";
 import { findCurrentUser } from "../middlewares/auth.js";
 import { HttpError } from "../middlewares/error.js";
+import { registerMessageEvents } from "./messageEvents.js";
 import { getUserChannelName } from "./roomAccess.js";
 import { joinActiveRooms, registerRoomEvents } from "./roomEvents.js";
 
@@ -37,6 +38,7 @@ export function createSocketServer(httpServer: HttpServer) {
       console.log(`[ws] disconnected ${socket.id} (${reason})`);
     });
     registerRoomEvents(io, socket);
+    registerMessageEvents(io, socket);
 
     // apres tous les socket.on et sans await avant, sinon on perd les 1ers messages
     joinActiveRooms(socket, currentUser.id).catch((error) => console.error("[ws] join rooms", error));

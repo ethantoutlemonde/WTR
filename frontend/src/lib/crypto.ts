@@ -121,3 +121,13 @@ export async function unwrapRoomKey(
 
   return crypto.subtle.importKey("raw", rawRoomKey, AES_ALGORITHM, true, ["encrypt", "decrypt"]);
 }
+
+export async function encryptText(roomKey: CryptoKey, text: string) {
+  const { ciphertext, nonce } = await encryptBytes(roomKey, new TextEncoder().encode(text));
+  return { ciphertext: encodeBase64(ciphertext), nonce: encodeBase64(nonce) };
+}
+
+export async function decryptText(roomKey: CryptoKey, ciphertext: string, nonce: string) {
+  const bytes = await decryptBytes(roomKey, decodeBase64(ciphertext), decodeBase64(nonce));
+  return new TextDecoder().decode(bytes);
+}

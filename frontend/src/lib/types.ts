@@ -25,3 +25,17 @@ export type ServerRoom = RoomDetails & {
 
 // roomKey a null si on arrive pas a la dechiffrer
 export type Room = RoomDetails & { roomKey: CryptoKey | null };
+
+type MessageDetails = {
+  id: string;
+  roomId: string;
+  senderId: string;
+  senderName: string;
+  sentAt: string;
+  recalledAt: string | null;
+};
+
+export type ServerMessage = MessageDetails & { ciphertext: string; nonce: string };
+
+// text a null si on arrive pas a le dechiffrer
+export type Message = MessageDetails & { text: string | null };

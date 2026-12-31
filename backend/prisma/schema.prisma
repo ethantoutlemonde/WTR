@@ -33,6 +33,7 @@ model User {
 
   memberships RoomMembership[] @relation("member")
   wrappedKeys RoomMembership[] @relation("wrappedBy")
+  messages    Message[]
 }
 
 model Room {
@@ -45,6 +46,7 @@ model Room {
   createdAt DateTime @default(now())
 
   memberships RoomMembership[]
+  messages    Message[]
 }
 
 model RoomMembership {
@@ -62,4 +64,20 @@ model RoomMembership {
   wrappedBy User @relation("wrappedBy", fields: [wrappedById], references: [id])
 
   @@unique([roomId, userId])
+}
+
+model Message {
+  id         String    @id @default(cuid())
+  roomId     String
+  senderId   String
+  // le serveur voit que du chiffre
+  ciphertext String
+  nonce      String
+  sentAt     DateTime  @default(now())
+  recalledAt DateTime?
+
+  room   Room @relation(fields: [roomId], references: [id])
+  sender User @relation(fields: [senderId], references: [id])
+
+  @@index([roomId, sentAt])
 }

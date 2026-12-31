@@ -19,11 +19,15 @@ export default function Navigation() {
 
   return (
     <nav className="flex flex-wrap items-center gap-4 border-b border-border bg-surface px-4 py-3">
-      {links.map(({ href, label }) => (
-        <Link key={href} href={href} className={pathname === href ? "font-semibold text-accent" : "hover:text-accent"}>
-          {label}
-        </Link>
-      ))}
+      {links.map(({ href, label }) => {
+        // la page d'un salon fait partie de "Salons"
+        const isActive = pathname === href || (href === "/" && pathname.startsWith("/rooms/"));
+        return (
+          <Link key={href} href={href} className={isActive ? "font-semibold text-accent" : "hover:text-accent"}>
+            {label}
+          </Link>
+        );
+      })}
       <span className="ml-auto text-sm">{currentUser.username}</span>
       <Button onClick={logout}>Se déconnecter</Button>
     </nav>
