@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { RoomType, type Prisma, type User } from "../generated/prisma/client.js";
 import { handleSocketEvent, RefusedActionError } from "./handleSocketEvent.js";
+import { messageDetailsToInclude, toClientMessage } from "./messageEvents.js";
 import { getActiveMembership, getRoomChannelName, getUserChannelName } from "./roomAccess.js";
 
 // la cle du salon chiffree pour une personne
@@ -20,6 +21,8 @@ const createRoomSchema = z.object({
 
 const inviteMemberSchema = memberKeySchema.extend({ roomId: z.string() });
 const findUserSchema = z.object({ emailOrUsername: z.string().trim() });
+const joinRoomSchema = z.object({ roomId: z.string() });
+const HISTORY_LENGTH = 100;
 
 const roomDetailsToInclude = { room: true, wrappedBy: { select: { publicKey: true } } } as const;
 type MembershipWithRoom = Prisma.RoomMembershipGetPayload<{ include: typeof roomDetailsToInclude }>;
@@ -79,6 +82,28 @@ export function registerRoomEvents(io: Server, socket: Socket) {
     io.to(userChannelName).emit("room:added", createdRoom);
 
     return createdRoom;
+  });
+
+  // a l'ouverture d'un salon : ses membres et ses derniers messages
+  handleSocketEvent(socket, "room:join", joinRoomSchema, async ({ roomId }) => {
+    await getActiveMembership(roomId, currentUser.id);
+
+    const memberships = await prisma.roomMembership.findMany({
+      where: { roomId, bannedAt: null },
+      select: { user: { select: { id: true, username: true } } },
+    });
+    // les plus recents d'abord pour la limite, puis remis dans l'ordre
+    const latestMessages = await prisma.message.findMany({
+      where: { roomId },
+      orderBy: { sentAt: "desc" },
+      take: HISTORY_LENGTH,
+      include: messageDetailsToInclude,
+    });
+
+    return {
+      members: memberships.map((membership) => membership.user),
+      messages: latestMessages.reverse().map(toClientMessage),
+    };
   });
 
   // recherche exacte, pour pas pouvoir lister tous les comptes

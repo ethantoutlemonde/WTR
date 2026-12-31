@@ -37,5 +37,9 @@ type MessageDetails = {
 
 export type ServerMessage = MessageDetails & { ciphertext: string; nonce: string };
 
+export type Member = { id: string; username: string };
+
+export type JoinedRoom = { members: Member[]; messages: ServerMessage[] };
+
 // text a null si on arrive pas a le dechiffrer
 export type Message = MessageDetails & { text: string | null };

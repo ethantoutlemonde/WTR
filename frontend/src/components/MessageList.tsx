@@ -8,7 +8,7 @@ export default function MessageList({ messages }: { messages: Message[] }) {
   return (
     <ul className="flex flex-col gap-2">
       {messages.map((message) => (
-        <li key={message.id} className="rounded border border-border bg-surface px-4 py-2">
+        <li key={message.id} data-message className="rounded border border-border bg-surface px-4 py-2">
           <p className="text-sm">
             <span className="font-semibold text-accent">{message.senderName}</span> {formatSendingTime(message.sentAt)}
           </p>
