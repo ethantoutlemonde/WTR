@@ -4,17 +4,19 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense } from "react";
 import InviteMemberForm from "@/components/InviteMemberForm";
+import MemberList from "@/components/MemberList";
 import MessageForm from "@/components/MessageForm";
 import MessageList from "@/components/MessageList";
-import { useRoomMessages } from "@/hooks/useRoomMessages";
+import { useJoinedRoom } from "@/hooks/useJoinedRoom";
 import type { Room } from "@/lib/types";
 import { useRooms } from "@/providers/RoomsProvider";
 
 function RoomDiscussion({ room, roomKey }: { room: Room; roomKey: CryptoKey }) {
-  const { messages, isHistoryLoaded, historyErrorMessage } = useRoomMessages(room.id, roomKey);
+  const { members, onlineUserIds, messages, isHistoryLoaded, historyErrorMessage } = useJoinedRoom(room.id, roomKey);
 
   return (
     <>
+      <MemberList members={members} onlineUserIds={onlineUserIds} />
       {room.type === "GROUP" && <InviteMemberForm roomId={room.id} roomKey={roomKey} />}
       <MessageList messages={messages} isHistoryLoaded={isHistoryLoaded} errorMessage={historyErrorMessage} />
       <MessageForm roomId={room.id} roomKey={roomKey} />

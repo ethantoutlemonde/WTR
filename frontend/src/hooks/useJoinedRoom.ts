@@ -2,7 +2,8 @@
 
 import { useEffect, useEffectEvent, useState } from "react";
 import { decryptText } from "@/lib/crypto";
-import type { JoinedRoom, Message, ServerMessage } from "@/lib/types";
+import { addMissingById } from "@/lib/lists";
+import type { JoinedRoom, Member, Message, ServerMessage } from "@/lib/types";
 import { useSocket } from "@/providers/SocketProvider";
 
 function addMessage(messages: Message[], newMessage: Message) {
@@ -13,8 +14,11 @@ function addMessage(messages: Message[], newMessage: Message) {
   return [...messages, newMessage].sort((first, second) => first.sentAt.localeCompare(second.sentAt));
 }
 
-export function useRoomMessages(roomId: string, roomKey: CryptoKey) {
+// tout ce qui vit dans un salon ouvert : membres, connectes, messages
+export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
   const { socket, sendSocketEvent } = useSocket();
+  const [members, setMembers] = useState<Member[]>([]);
+  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [historyErrorMessage, setHistoryErrorMessage] = useState("");
   const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
@@ -26,10 +30,17 @@ export function useRoomMessages(roomId: string, roomKey: CryptoKey) {
   });
 
   useEffect(() => {
-    async function loadHistory() {
+    // invites arrives pendant le chargement, pour pas les ecraser avec la liste
+    let membersAddedWhileLoading: Member[] = [];
+
+    async function joinRoom() {
+      membersAddedWhileLoading = [];
       try {
-        const { messages: serverMessages } = await sendSocketEvent<JoinedRoom>("room:join", { roomId });
-        const history = await Promise.all(serverMessages.map((serverMessage) => openMessage(serverMessage)));
+        const joinedRoom = await sendSocketEvent<JoinedRoom>("room:join", { roomId });
+        // avant de dechiffrer, sinon on ecrase une presence plus recente
+        setMembers(addMissingById(joinedRoom.members, membersAddedWhileLoading));
+        setOnlineUserIds(joinedRoom.onlineUserIds);
+        const history = await Promise.all(joinedRoom.messages.map((serverMessage) => openMessage(serverMessage)));
         // on fusionne : des messages ont pu arriver en direct pendant le chargement
         setMessages((currentMessages) => history.reduce(addMessage, currentMessages));
         setHistoryErrorMessage("");
@@ -48,18 +59,35 @@ export function useRoomMessages(roomId: string, roomKey: CryptoKey) {
       setMessages((currentMessages) => addMessage(currentMessages, message));
     }
 
+    function handlePresenceUpdate(presence: { roomId: string; onlineUserIds: string[] }) {
+      if (presence.roomId === roomId) {
+        setOnlineUserIds(presence.onlineUserIds);
+      }
+    }
+
+    function handleMemberAdded(addition: { roomId: string; member: Member }) {
+      if (addition.roomId === roomId) {
+        membersAddedWhileLoading.push(addition.member);
+        setMembers((currentMembers) => addMissingById(currentMembers, [addition.member]));
+      }
+    }
+
     socket.on("message:new", handleNewMessage);
-    socket.on("connect", loadHistory);
+    socket.on("presence:update", handlePresenceUpdate);
+    socket.on("member:added", handleMemberAdded);
+    socket.on("connect", joinRoom);
     // deja connecte : l'evenement connect viendra pas. Relance aussi quand on revient sur la page
     if (socket.connected) {
-      loadHistory();
+      joinRoom();
     }
 
     return () => {
       socket.off("message:new", handleNewMessage);
-      socket.off("connect", loadHistory);
+      socket.off("presence:update", handlePresenceUpdate);
+      socket.off("member:added", handleMemberAdded);
+      socket.off("connect", joinRoom);
     };
   }, [socket, sendSocketEvent, roomId]);
 
-  return { messages, isHistoryLoaded, historyErrorMessage };
+  return { members, onlineUserIds, messages, isHistoryLoaded, historyErrorMessage };
 }

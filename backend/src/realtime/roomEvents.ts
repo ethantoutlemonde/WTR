@@ -90,10 +90,6 @@ export function registerRoomEvents(io: Server, socket: Socket) {
   handleSocketEvent(socket, "room:join", joinRoomSchema, async ({ roomId }) => {
     await getActiveMembership(roomId, currentUser.id);
 
-    const memberships = await prisma.roomMembership.findMany({
-      where: { roomId, bannedAt: null },
-      select: { user: { select: { id: true, username: true } } },
-    });
     // les plus recents d'abord pour la limite, puis remis dans l'ordre
     const latestMessages = await prisma.message.findMany({
       where: { roomId },
@@ -101,7 +97,11 @@ export function registerRoomEvents(io: Server, socket: Socket) {
       take: HISTORY_LENGTH,
       include: messageDetailsToInclude,
     });
-
+    // membres lus en dernier, pour rater le moins d'invitations possible
+    const memberships = await prisma.roomMembership.findMany({
+      where: { roomId, bannedAt: null },
+      select: { user: { select: { id: true, username: true } } },
+    });
     const members = memberships.map((membership) => membership.user);
 
     return {

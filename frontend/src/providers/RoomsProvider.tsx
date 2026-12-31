@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { unwrapRoomKey } from "@/lib/crypto";
+import { addMissingById } from "@/lib/lists";
 import type { Room, ServerRoom } from "@/lib/types";
 import { useSession } from "@/providers/SessionProvider";
 import { useSocket } from "@/providers/SocketProvider";
@@ -20,11 +21,6 @@ export function useRooms() {
     throw new Error("useRooms doit etre utilise sous RoomsProvider");
   }
   return roomsContext;
-}
-
-function addMissingRooms(rooms: Room[], otherRooms: Room[]) {
-  const newRooms = otherRooms.filter((otherRoom) => !rooms.some((room) => room.id === otherRoom.id));
-  return [...rooms, ...newRooms];
 }
 
 export default function RoomsProvider({ children }: { children: ReactNode }) {
@@ -49,7 +45,7 @@ export default function RoomsProvider({ children }: { children: ReactNode }) {
         const serverRooms = await sendSocketEvent<ServerRoom[]>("room:list");
         const loadedRooms = await Promise.all(serverRooms.map(openRoom));
         if (!isOutdated) {
-          setRooms(addMissingRooms(loadedRooms, roomsAddedWhileLoading));
+          setRooms(addMissingById(loadedRooms, roomsAddedWhileLoading));
           setRoomsErrorMessage("");
         }
       } catch (error) {
@@ -63,7 +59,7 @@ export default function RoomsProvider({ children }: { children: ReactNode }) {
       const addedRoom = await openRoom(serverRoom);
       if (!isOutdated) {
         roomsAddedWhileLoading.push(addedRoom);
-        setRooms((currentRooms) => currentRooms && addMissingRooms(currentRooms, [addedRoom]));
+        setRooms((currentRooms) => currentRooms && addMissingById(currentRooms, [addedRoom]));
       }
     }
 
