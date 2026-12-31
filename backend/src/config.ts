@@ -1,14 +1,17 @@
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
-  }
-  return value;
-}
+import { z } from "zod";
+
+const envSchema = z.object({
+  PORT: z.coerce.number().int().positive().default(4000),
+  DATABASE_URL: z.string().min(1),
+  JWT_SECRET: z.string().min(1),
+  CORS_ORIGIN: z.string().default("http://localhost:3000"),
+});
+
+const env = envSchema.parse(process.env);
 
 export const config = {
-  port: Number(process.env.PORT ?? 4000),
-  databaseUrl: required("DATABASE_URL"),
-  jwtSecret: required("JWT_SECRET"),
-  corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:3000",
+  port: env.PORT,
+  databaseUrl: env.DATABASE_URL,
+  jwtSecret: env.JWT_SECRET,
+  cors: { origin: env.CORS_ORIGIN, credentials: true },
 };

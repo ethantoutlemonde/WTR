@@ -51,11 +51,13 @@ Toutes les variables sont décrites dans [.env.example](.env.example), avec une 
 
 ## Fixtures et comptes de test
 
-Les fixtures sont chargées automatiquement au démarrage (`SEED_ON_START=true`). Pour les recharger à la main :
+Les fixtures sont chargées automatiquement au démarrage (`SEED_ON_START=true`), sauf si elles sont déjà là. Pour repartir de zéro et les recharger :
 
 ```bash
-docker compose exec backend node dist/prisma/seed.js
+docker compose exec backend node dist/prisma/seed.js --reset
 ```
+
+Attention : `--reset` efface toutes les données de la base.
 
 | Rôle | Email | Mot de passe |
 |---|---|---|

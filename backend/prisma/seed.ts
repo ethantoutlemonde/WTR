@@ -1,23 +1,48 @@
-import bcrypt from "bcryptjs";
+import argon2 from "argon2";
 import { prisma } from "../src/db.js";
 import { Role } from "../src/generated/prisma/client.js";
+import { encryptPrivateKeyWithPassword, generateIdentityKeyPair } from "./seedCrypto.js";
 
-// Test accounts (also listed in the README). Idempotent: safe to run on every start.
+// comptes de test (aussi dans le README)
 const accounts = [
   { email: "admin@wtr.local", username: "admin", password: "admin1234", role: Role.ADMIN },
   { email: "alice@wtr.local", username: "alice", password: "user1234", role: Role.USER },
   { email: "bob@wtr.local", username: "bob", password: "user1234", role: Role.USER },
 ];
 
+async function buildUserData({ password, ...account }: (typeof accounts)[number]) {
+  const { publicKey, privateKey } = await generateIdentityKeyPair();
+
+  return {
+    ...account,
+    passwordHash: await argon2.hash(password),
+    publicKey: JSON.stringify(await crypto.subtle.exportKey("jwk", publicKey)),
+    ...(await encryptPrivateKeyWithPassword(privateKey, password)),
+  };
+}
+
 async function main() {
-  for (const { password, ...account } of accounts) {
-    const passwordHash = await bcrypt.hash(password, 10);
-    await prisma.user.upsert({
-      where: { email: account.email },
-      update: { username: account.username, role: account.role, passwordHash },
-      create: { ...account, passwordHash },
-    });
-    console.log(`[seed] ${account.role.padEnd(5)} ${account.email} / ${password}`);
+  const shouldResetDatabase = process.argv.includes("--reset");
+  const existingAdmin = await prisma.user.findUnique({ where: { email: "admin@wtr.local" } });
+
+  if (existingAdmin && !shouldResetDatabase) {
+    console.log("[seed] Fixtures already loaded, nothing to do (use --reset to reload them)");
+    return;
+  }
+
+  // prepare avant la transaction : le chiffrement est lent et elle a un timeout
+  const usersData = await Promise.all(accounts.map(buildUserData));
+
+  // tout ou rien, pour jamais avoir une base a moitie remplie
+  await prisma.$transaction(async (transaction) => {
+    if (shouldResetDatabase) {
+      await transaction.user.deleteMany();
+    }
+    await transaction.user.createMany({ data: usersData });
+  });
+
+  for (const { role, email, password } of accounts) {
+    console.log(`[seed] ${role.padEnd(5)} ${email} / ${password}`);
   }
 }
 
