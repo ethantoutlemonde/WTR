@@ -7,7 +7,7 @@ import { useSocket } from "@/providers/SocketProvider";
 type MessageFormProps = { roomId: string; roomKey: CryptoKey };
 
 export default function MessageForm({ roomId, roomKey }: MessageFormProps) {
-  const { sendSocketEvent } = useSocket();
+  const { sendSocketEvent, isConnectionLost } = useSocket();
 
   async function sendMessage(text: string) {
     // que des espaces : on envoie pas de bulle vide
@@ -19,6 +19,13 @@ export default function MessageForm({ roomId, roomKey }: MessageFormProps) {
   }
 
   return (
-    <SingleFieldForm label="Message" name="messageText" buttonLabel="Envoyer" maxLength={2000} sendValue={sendMessage} />
+    <SingleFieldForm
+      label="Message"
+      name="messageText"
+      buttonLabel="Envoyer"
+      maxLength={2000}
+      isDisabled={isConnectionLost}
+      sendValue={sendMessage}
+    />
   );
 }

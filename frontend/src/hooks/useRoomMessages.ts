@@ -17,6 +17,7 @@ export function useRoomMessages(roomId: string, roomKey: CryptoKey) {
   const { socket, sendSocketEvent } = useSocket();
   const [messages, setMessages] = useState<Message[]>([]);
   const [historyErrorMessage, setHistoryErrorMessage] = useState("");
+  const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
 
   // useEffectEvent : la cle change d'objet a chaque reconnexion, faut pas relancer l'effet pour ca
   const openMessage = useEffectEvent(async ({ ciphertext, nonce, ...message }: ServerMessage): Promise<Message> => {
@@ -32,6 +33,7 @@ export function useRoomMessages(roomId: string, roomKey: CryptoKey) {
         // on fusionne : des messages ont pu arriver en direct pendant le chargement
         setMessages((currentMessages) => history.reduce(addMessage, currentMessages));
         setHistoryErrorMessage("");
+        setIsHistoryLoaded(true);
       } catch (error) {
         setHistoryErrorMessage((error as Error).message);
       }
@@ -59,5 +61,5 @@ export function useRoomMessages(roomId: string, roomKey: CryptoKey) {
     };
   }, [socket, sendSocketEvent, roomId]);
 
-  return { messages, historyErrorMessage };
+  return { messages, isHistoryLoaded, historyErrorMessage };
 }

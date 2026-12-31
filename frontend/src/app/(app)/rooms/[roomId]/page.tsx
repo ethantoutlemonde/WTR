@@ -11,13 +11,12 @@ import type { Room } from "@/lib/types";
 import { useRooms } from "@/providers/RoomsProvider";
 
 function RoomDiscussion({ room, roomKey }: { room: Room; roomKey: CryptoKey }) {
-  const { messages, historyErrorMessage } = useRoomMessages(room.id, roomKey);
+  const { messages, isHistoryLoaded, historyErrorMessage } = useRoomMessages(room.id, roomKey);
 
   return (
     <>
       {room.type === "GROUP" && <InviteMemberForm roomId={room.id} roomKey={roomKey} />}
-      {historyErrorMessage && <p className="text-danger">{historyErrorMessage}</p>}
-      <MessageList messages={messages} />
+      <MessageList messages={messages} isHistoryLoaded={isHistoryLoaded} errorMessage={historyErrorMessage} />
       <MessageForm roomId={room.id} roomKey={roomKey} />
     </>
   );

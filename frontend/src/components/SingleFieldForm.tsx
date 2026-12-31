@@ -9,12 +9,20 @@ type SingleFieldFormProps = {
   name: string;
   buttonLabel: string;
   maxLength?: number;
+  isDisabled?: boolean;
   // renvoie un message de confirmation, ou "" si y'a rien a dire
   sendValue: (value: string) => Promise<string>;
 };
 
 // un champ + un bouton : creer un salon, inviter, envoyer un message
-export default function SingleFieldForm({ label, name, buttonLabel, maxLength, sendValue }: SingleFieldFormProps) {
+export default function SingleFieldForm({
+  label,
+  name,
+  buttonLabel,
+  maxLength,
+  isDisabled = false,
+  sendValue,
+}: SingleFieldFormProps) {
   const [errorMessage, setErrorMessage] = useState("");
   const [confirmationMessage, setConfirmationMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -44,9 +52,16 @@ export default function SingleFieldForm({ label, name, buttonLabel, maxLength, s
     <form onSubmit={sendForm} className="flex flex-col gap-2">
       <div className="flex items-end gap-2">
         <div className="flex-1">
-          <TextField label={label} name={name} maxLength={maxLength} autoComplete="off" required />
+          <TextField
+            label={label}
+            name={name}
+            maxLength={maxLength}
+            disabled={isDisabled}
+            autoComplete="off"
+            required
+          />
         </div>
-        <Button type="submit" disabled={isSending}>
+        <Button type="submit" disabled={isSending || isDisabled}>
           {buttonLabel}
         </Button>
       </div>
