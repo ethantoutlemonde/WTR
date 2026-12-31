@@ -14,6 +14,11 @@ enum Role {
   ADMIN
 }
 
+enum RoomType {
+  GROUP
+  DIRECT
+}
+
 model User {
   id                  String   @id @default(cuid())
   email               String   @unique
@@ -25,4 +30,36 @@ model User {
   privateKeyNonce     String
   privateKeySalt      String
   createdAt           DateTime @default(now())
+
+  memberships RoomMembership[] @relation("member")
+  wrappedKeys RoomMembership[] @relation("wrappedBy")
+}
+
+model Room {
+  id        String   @id @default(cuid())
+  // pas de nom pour une conversation privee
+  name      String?
+  type      RoomType
+  // les 2 ids tries, pour pas avoir 2 fois la meme conversation privee
+  directKey String?  @unique
+  createdAt DateTime @default(now())
+
+  memberships RoomMembership[]
+}
+
+model RoomMembership {
+  id              String    @id @default(cuid())
+  userId          String
+  roomId          String
+  wrappedKey      String
+  wrappedKeyNonce String
+  // qui a chiffre la cle : sa cle publique sert a la dechiffrer
+  wrappedById     String
+  bannedAt        DateTime?
+
+  user      User @relation("member", fields: [userId], references: [id])
+  room      Room @relation(fields: [roomId], references: [id])
+  wrappedBy User @relation("wrappedBy", fields: [wrappedById], references: [id])
+
+  @@unique([roomId, userId])
 }

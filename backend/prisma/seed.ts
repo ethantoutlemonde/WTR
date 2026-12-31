@@ -36,6 +36,9 @@ async function main() {
   // tout ou rien, pour jamais avoir une base a moitie remplie
   await prisma.$transaction(async (transaction) => {
     if (shouldResetDatabase) {
+      // dans cet ordre a cause des cles etrangeres
+      await transaction.roomMembership.deleteMany();
+      await transaction.room.deleteMany();
       await transaction.user.deleteMany();
     }
     await transaction.user.createMany({ data: usersData });
