@@ -7,7 +7,7 @@ export function getNotificationText({ type, payload }: UserNotification) {
 
   switch (type) {
     case "NEW_MESSAGE":
-      return `Nouveau message de ${payload.senderName} dans ${roomName}`;
+      return `${payload.senderName} a écrit dans ${roomName}`;
     case "ROOM_INVITATION":
       return `${payload.inviterName} t'a invité dans ${roomName}`;
     case "ROOM_EXCLUSION":

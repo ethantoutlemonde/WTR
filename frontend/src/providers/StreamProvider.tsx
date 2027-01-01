@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -19,6 +20,9 @@ type StreamContextValue = {
   // null tant que la liste est pas arrivee
   newsList: News[] | null;
   notifications: UserNotification[] | null;
+  // arrivees en direct, pas encore affichees jusqu'au bout
+  toastNotifications: UserNotification[];
+  removeToast: (notificationId: string) => void;
 };
 
 const StreamContext = createContext<StreamContextValue | null>(null);
@@ -49,15 +53,27 @@ function listenToStreamList<Item extends { id: string }>(
 export default function StreamProvider({ children }: { children: ReactNode }) {
   const [newsList, setNewsList] = useState<News[] | null>(null);
   const [notifications, setNotifications] = useState<UserNotification[] | null>(null);
+  const [toastNotifications, setToastNotifications] = useState<UserNotification[]>([]);
+
+  const removeToast = useCallback((notificationId: string) => {
+    setToastNotifications((currentToasts) => currentToasts.filter((toast) => toast.id !== notificationId));
+  }, []);
 
   useEffect(() => {
     let eventSource: EventSource;
     let retryTimer: ReturnType<typeof setTimeout>;
 
+    // que les nouvelles : avec la liste, tout reviendrait a chaque F5
+    function addToast(event: MessageEvent<string>) {
+      const newNotification: UserNotification = JSON.parse(event.data);
+      setToastNotifications((currentToasts) => [...currentToasts, newNotification]);
+    }
+
     function openStream() {
       eventSource = new EventSource(`${API_URL}/api/stream`, { withCredentials: true });
       listenToStreamList(eventSource, "news", setNewsList);
       listenToStreamList(eventSource, "notification", setNotifications);
+      eventSource.addEventListener("notification:new", addToast);
       eventSource.onerror = () => {
         // il retente tout seul, sauf quand la reponse est pas un 200 (502 pendant un redemarrage)
         if (eventSource.readyState === EventSource.CLOSED) {
@@ -74,8 +90,11 @@ export default function StreamProvider({ children }: { children: ReactNode }) {
       eventSource.close();
       setNewsList(null);
       setNotifications(null);
+      setToastNotifications([]);
     };
   }, []);
 
-  return <StreamContext value={{ newsList, notifications }}>{children}</StreamContext>;
+  return (
+    <StreamContext value={{ newsList, notifications, toastNotifications, removeToast }}>{children}</StreamContext>
+  );
 }
