@@ -139,6 +139,7 @@ async function main() {
       // dans cet ordre a cause des cles etrangeres
       await transaction.notification.deleteMany();
       await transaction.news.deleteMany();
+      await transaction.messageRead.deleteMany();
       await transaction.message.deleteMany();
       await transaction.roomMembership.deleteMany();
       await transaction.room.deleteMany();

@@ -43,6 +43,7 @@ model User {
   messages      Message[]
   news          News[]
   notifications Notification[]
+  reads         MessageRead[]
 }
 
 model Room {
@@ -85,8 +86,9 @@ model Message {
   sentAt     DateTime  @default(now())
   recalledAt DateTime?
 
-  room   Room @relation(fields: [roomId], references: [id])
-  sender User @relation(fields: [senderId], references: [id])
+  room   Room          @relation(fields: [roomId], references: [id])
+  sender User          @relation(fields: [senderId], references: [id])
+  reads  MessageRead[]
 
   @@index([roomId, sentAt])
 }
@@ -114,4 +116,16 @@ model Notification {
   user User @relation(fields: [userId], references: [id])
 
   @@index([userId, createdAt])
+}
+
+// qui a lu quoi. L'auteur n'a jamais de ligne sur son propre message
+model MessageRead {
+  messageId String
+  userId    String
+  readAt    DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@id([messageId, userId])
 }

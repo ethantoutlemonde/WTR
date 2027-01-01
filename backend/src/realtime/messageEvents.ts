@@ -13,12 +13,20 @@ const sendMessageSchema = z.object({
   nonce: z.string().min(1).max(50),
 });
 
-export const messageDetailsToInclude = { sender: { select: { username: true } } } as const;
-type MessageWithSender = Prisma.MessageGetPayload<{ include: typeof messageDetailsToInclude }>;
+const readMessagesSchema = z.object({
+  roomId: z.string(),
+  messageIds: z.array(z.string()).max(500),
+});
+
+export const messageDetailsToInclude = {
+  sender: { select: { username: true } },
+  reads: { select: { user: { select: { username: true } } }, orderBy: { readAt: "asc" } },
+} as const;
+type MessageWithDetails = Prisma.MessageGetPayload<{ include: typeof messageDetailsToInclude }>;
 
 // meme format pour le direct et l'historique
-export function toClientMessage({ sender, ...message }: MessageWithSender) {
-  return { ...message, senderName: sender.username };
+export function toClientMessage({ sender, reads, ...message }: MessageWithDetails) {
+  return { ...message, senderName: sender.username, readerNames: reads.map((read) => read.user.username) };
 }
 
 // tous les membres sauf l'auteur
@@ -50,5 +58,30 @@ export function registerMessageEvents(io: Server, socket: Socket) {
     notifyNewMessage(roomId, room.name, currentUser).catch((error) => console.error("[notification]", error));
 
     return clientMessage;
+  });
+
+  handleSocketEvent(socket, "message:read", readMessagesSchema, async ({ roomId, messageIds }) => {
+    await getActiveMembership(roomId, currentUser.id);
+
+    // que les messages de ce salon, ecrits par un autre et pas rappeles
+    const readableMessages = await prisma.message.findMany({
+      where: { id: { in: messageIds }, roomId, senderId: { not: currentUser.id }, recalledAt: null },
+      select: { id: true },
+    });
+    // renvoie que les lignes vraiment creees
+    const newReads = await prisma.messageRead.createManyAndReturn({
+      data: readableMessages.map((message) => ({ messageId: message.id, userId: currentUser.id })),
+      skipDuplicates: true,
+    });
+
+    const readMessageIds = newReads.map((read) => read.messageId);
+    if (readMessageIds.length) {
+      io.to(getRoomChannelName(roomId)).emit("message:read", {
+        roomId,
+        messageIds: readMessageIds,
+        readerName: currentUser.username,
+      });
+    }
+    return readMessageIds;
   });
 }
