@@ -47,6 +47,15 @@ function findActiveMemberships(userId: string) {
 export async function joinActiveRooms(socket: Socket, userId: string) {
   const memberships = await findActiveMemberships(userId);
   await socket.join(memberships.map((membership) => getRoomChannelName(membership.roomId)));
+
+  // exclu pendant la lecture ? socketsLeave est deja passe, donc on ressort nous-memes
+  const bannedMemberships = await prisma.roomMembership.findMany({
+    where: { userId, bannedAt: { not: null } },
+    select: { roomId: true },
+  });
+  for (const { roomId } of bannedMemberships) {
+    await socket.leave(getRoomChannelName(roomId));
+  }
 }
 
 export function registerRoomEvents(io: Server, socket: Socket) {

@@ -6,6 +6,7 @@ import type { User } from "../generated/prisma/client.js";
 import { findCurrentUser } from "../middlewares/auth.js";
 import { HttpError } from "../middlewares/error.js";
 import { registerMessageEvents } from "./messageEvents.js";
+import { registerModerationEvents } from "./moderationEvents.js";
 import { addUserSocket, removeUserSocket, sendPresenceToUserRooms } from "./presence.js";
 import { getUserChannelName } from "./roomAccess.js";
 import { joinActiveRooms, registerRoomEvents } from "./roomEvents.js";
@@ -46,6 +47,7 @@ export function createSocketServer(httpServer: HttpServer) {
     });
     registerRoomEvents(io, socket);
     registerMessageEvents(io, socket);
+    registerModerationEvents(io, socket);
 
     // apres tous les socket.on et sans await avant, sinon on perd les 1ers messages
     joinActiveRooms(socket, currentUser.id)
