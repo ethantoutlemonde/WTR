@@ -23,8 +23,16 @@ export function removeUserSocket(userId: string, socketId: string) {
   return true;
 }
 
+export function isUserOnline(userId: string) {
+  return socketIdsByUserId.has(userId);
+}
+
 export function filterOnlineUserIds(userIds: string[]) {
-  return userIds.filter((userId) => socketIdsByUserId.has(userId));
+  return userIds.filter(isUserOnline);
+}
+
+export function countOnlineUsers() {
+  return socketIdsByUserId.size;
 }
 
 // les erreurs restent ici : la presence doit pas faire echouer une invitation

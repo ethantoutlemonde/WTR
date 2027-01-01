@@ -1,5 +1,6 @@
 import type { Server, Socket } from "socket.io";
 import { z } from "zod";
+import { sendDashboardToAdmins } from "../dashboard/dashboard.js";
 import { prisma } from "../db.js";
 import { NotificationType, RoomType, type Prisma, type User } from "../generated/prisma/client.js";
 import { createNotification } from "../notifications/createNotification.js";
@@ -83,6 +84,7 @@ export function registerRoomEvents(io: Server, socket: Socket) {
     io.in(userChannelName).socketsJoin(getRoomChannelName(createdRoom.id));
     io.to(userChannelName).emit("room:added", createdRoom);
     await sendPresenceUpdate(io, createdRoom.id);
+    sendDashboardToAdmins();
 
     return createdRoom;
   });
@@ -153,6 +155,7 @@ export function registerRoomEvents(io: Server, socket: Socket) {
     io.to(invitedChannelName).emit("room:added", toClientRoom(membership));
     io.to(roomChannelName).emit("member:added", { roomId, member });
     await sendPresenceUpdate(io, roomId);
+    sendDashboardToAdmins();
     await createNotification(userId, NotificationType.ROOM_INVITATION, {
       roomId,
       roomName: room.name,

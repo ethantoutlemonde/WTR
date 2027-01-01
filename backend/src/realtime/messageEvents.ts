@@ -1,5 +1,6 @@
 import type { Server, Socket } from "socket.io";
 import { z } from "zod";
+import { sendDashboardToAdmins } from "../dashboard/dashboard.js";
 import { prisma } from "../db.js";
 import { NotificationType, type Prisma, type User } from "../generated/prisma/client.js";
 import { createNotification } from "../notifications/createNotification.js";
@@ -57,6 +58,7 @@ export function registerMessageEvents(io: Server, socket: Socket) {
     });
     const clientMessage = toClientMessage(message);
     io.to(getRoomChannelName(roomId)).emit("message:new", clientMessage);
+    sendDashboardToAdmins();
     // pas de await : l'auteur attend pas apres les notifs des autres
     notifyNewMessage(roomId, room.name, currentUser).catch((error) => console.error("[notification]", error));
 

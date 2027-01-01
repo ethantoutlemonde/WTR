@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
 import { config } from "../config.js";
+import { sendDashboardToAdmins } from "../dashboard/dashboard.js";
 import type { User } from "../generated/prisma/client.js";
 import { findCurrentUser } from "../middlewares/auth.js";
 import { HttpError } from "../middlewares/error.js";
@@ -40,6 +41,7 @@ export function createSocketServer(httpServer: HttpServer) {
       console.log(`[ws] disconnected ${socket.id} (${reason})`);
       if (removeUserSocket(currentUser.id, socket.id)) {
         sendPresenceToUserRooms(io, currentUser.id);
+        sendDashboardToAdmins();
       }
     });
     registerRoomEvents(io, socket);
@@ -49,6 +51,7 @@ export function createSocketServer(httpServer: HttpServer) {
     joinActiveRooms(socket, currentUser.id)
       .then(() => {
         if (isFirstSocket) {
+          sendDashboardToAdmins();
           return sendPresenceToUserRooms(io, currentUser.id);
         }
       })

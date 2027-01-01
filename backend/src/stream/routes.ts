@@ -1,5 +1,6 @@
 import { Router } from "express";
-import type { User } from "../generated/prisma/client.js";
+import { sendDashboardToAdmins } from "../dashboard/dashboard.js";
+import { Role, type User } from "../generated/prisma/client.js";
 import { requireUser } from "../middlewares/auth.js";
 import { findLatestNews } from "../news/routes.js";
 import { findLatestNotifications } from "../notifications/createNotification.js";
@@ -16,4 +17,7 @@ streamRouter.get("/", requireUser, async (_req, res) => {
   // apres l'ajout, pour rien rater de ce qui sera publie ensuite
   sendToStream(res, "news:list", await findLatestNews());
   sendToStream(res, "notification:list", await findLatestNotifications(currentUser.id));
+  if (currentUser.role === Role.ADMIN) {
+    sendDashboardToAdmins();
+  }
 });
