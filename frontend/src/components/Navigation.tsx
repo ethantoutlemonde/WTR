@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Button from "@/components/Button";
+import NotificationBell from "@/components/NotificationBell";
 import { useSession } from "@/providers/SessionProvider";
 
 export default function Navigation() {
@@ -28,7 +29,10 @@ export default function Navigation() {
           </Link>
         );
       })}
-      <span className="ml-auto text-sm">{currentUser.username}</span>
+      <div className="ml-auto">
+        <NotificationBell />
+      </div>
+      <span className="text-sm">{currentUser.username}</span>
       <Button onClick={logout}>Se déconnecter</Button>
     </nav>
   );

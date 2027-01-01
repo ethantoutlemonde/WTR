@@ -52,3 +52,12 @@ export type News = {
   authorName: string;
   publishedAt: string;
 };
+
+// "Notification" tout court existe deja dans le navigateur
+export type UserNotification = {
+  id: string;
+  type: "NEW_MESSAGE" | "ROOM_INVITATION" | "ROOM_EXCLUSION" | "NEW_LOGIN";
+  payload: { roomId?: string; roomName?: string | null; senderName?: string; inviterName?: string };
+  readAt: string | null;
+  createdAt: string;
+};

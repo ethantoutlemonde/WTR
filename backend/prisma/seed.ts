@@ -1,6 +1,6 @@
 import argon2 from "argon2";
 import { prisma } from "../src/db.js";
-import { Role, RoomType } from "../src/generated/prisma/client.js";
+import { NotificationType, Role, RoomType } from "../src/generated/prisma/client.js";
 import {
   encryptPrivateKeyWithPassword,
   encryptText,
@@ -61,6 +61,16 @@ const securityBulletins = [
     content: "Une adresse a multiplié les essais de connexion cette nuit. Elle est bloquée, aucun compte n'est touché.",
     minutesAgo: 110,
   },
+];
+
+// 2 non lues par compte, raccord avec les salons du dessus
+const seededNotifications = [
+  { username: "admin", type: NotificationType.NEW_MESSAGE, roomName: "General", senderName: "bob", minutesAgo: 45 },
+  { username: "admin", type: NotificationType.NEW_LOGIN, minutesAgo: 10 },
+  { username: "alice", type: NotificationType.ROOM_INVITATION, roomName: "General", inviterName: "admin", minutesAgo: 294 },
+  { username: "alice", type: NotificationType.NEW_MESSAGE, roomName: "General", senderName: "bob", minutesAgo: 45 },
+  { username: "bob", type: NotificationType.ROOM_INVITATION, roomName: "Equipe securite", inviterName: "alice", minutesAgo: 184 },
+  { username: "bob", type: NotificationType.NEW_MESSAGE, roomName: "Equipe securite", senderName: "alice", minutesAgo: 30 },
 ];
 
 async function buildUser({ password, ...account }: (typeof accounts)[number]) {
@@ -135,8 +145,21 @@ async function main() {
       await transaction.user.deleteMany();
     }
     await transaction.user.createMany({ data: users.map((user) => user.data) });
+    const roomIdsByName = new Map<string, string>();
     for (const roomData of roomsData) {
-      await transaction.room.create({ data: roomData });
+      const room = await transaction.room.create({ data: roomData });
+      roomIdsByName.set(roomData.name, room.id);
+    }
+    for (const { username, type, minutesAgo, roomName, ...names } of seededNotifications) {
+      await transaction.notification.create({
+        data: {
+          type,
+          // une nouvelle connexion concerne aucun salon
+          payload: roomName ? { roomId: roomIdsByName.get(roomName), roomName, ...names } : {},
+          createdAt: getDateMinutesAgo(minutesAgo),
+          user: { connect: { username } },
+        },
+      });
     }
     for (const { title, content, minutesAgo } of securityBulletins) {
       await transaction.news.create({

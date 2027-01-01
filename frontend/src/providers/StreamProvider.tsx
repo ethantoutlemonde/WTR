@@ -1,15 +1,24 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 import { API_URL } from "@/lib/api";
 import { addMissingById } from "@/lib/lists";
-import type { News } from "@/lib/types";
+import type { News, UserNotification } from "@/lib/types";
 
 const RETRY_DELAY_IN_MILLISECONDS = 3000;
 
 type StreamContextValue = {
   // null tant que la liste est pas arrivee
   newsList: News[] | null;
+  notifications: UserNotification[] | null;
 };
 
 const StreamContext = createContext<StreamContextValue | null>(null);
@@ -22,28 +31,33 @@ export function useStream() {
   return streamContext;
 }
 
+// "xxx:list" arrive a chaque ouverture du flux et remplace tout, "xxx:new" ajoute en tete
+function listenToStreamList<Item extends { id: string }>(
+  eventSource: EventSource,
+  listName: "news" | "notification",
+  setItems: Dispatch<SetStateAction<Item[] | null>>,
+) {
+  eventSource.addEventListener(`${listName}:list`, (event) => setItems(JSON.parse(event.data)));
+  eventSource.addEventListener(`${listName}:new`, (event) => {
+    const newItem: Item = JSON.parse(event.data);
+    // sans doublon
+    setItems((currentItems) => currentItems && addMissingById([newItem], currentItems));
+  });
+}
+
 // le flux SSE, un seul par onglet : ici c'est que le serveur qui parle
 export default function StreamProvider({ children }: { children: ReactNode }) {
   const [newsList, setNewsList] = useState<News[] | null>(null);
+  const [notifications, setNotifications] = useState<UserNotification[] | null>(null);
 
   useEffect(() => {
     let eventSource: EventSource;
     let retryTimer: ReturnType<typeof setTimeout>;
 
-    // envoyee a chaque ouverture du flux, donc on remplace tout
-    function handleNewsList(event: MessageEvent<string>) {
-      setNewsList(JSON.parse(event.data));
-    }
-    function handlePublishedNews(event: MessageEvent<string>) {
-      const publishedNews: News = JSON.parse(event.data);
-      // en tete, et sans doublon
-      setNewsList((currentNews) => currentNews && addMissingById([publishedNews], currentNews));
-    }
-
     function openStream() {
       eventSource = new EventSource(`${API_URL}/api/stream`, { withCredentials: true });
-      eventSource.addEventListener("news:list", handleNewsList);
-      eventSource.addEventListener("news:new", handlePublishedNews);
+      listenToStreamList(eventSource, "news", setNewsList);
+      listenToStreamList(eventSource, "notification", setNotifications);
       eventSource.onerror = () => {
         // il retente tout seul, sauf quand la reponse est pas un 200 (502 pendant un redemarrage)
         if (eventSource.readyState === EventSource.CLOSED) {
@@ -59,8 +73,9 @@ export default function StreamProvider({ children }: { children: ReactNode }) {
       clearTimeout(retryTimer);
       eventSource.close();
       setNewsList(null);
+      setNotifications(null);
     };
   }, []);
 
-  return <StreamContext value={{ newsList }}>{children}</StreamContext>;
+  return <StreamContext value={{ newsList, notifications }}>{children}</StreamContext>;
 }
