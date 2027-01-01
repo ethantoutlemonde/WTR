@@ -1,13 +1,56 @@
 "use client";
 
+import { useState } from "react";
 import type { DashboardRoom } from "@/lib/types";
+import { useSocket } from "@/providers/SocketProvider";
 import { useStream } from "@/providers/StreamProvider";
 
-function getMemberStatus({ isBanned, isOnline }: DashboardRoom["members"][number]) {
+type DashboardMember = DashboardRoom["members"][number];
+
+function getMemberStatus({ isBanned, isOnline }: DashboardMember) {
   if (isBanned) {
     return "exclu";
   }
   return isOnline ? "en ligne" : "hors ligne";
+}
+
+function MemberRow({ room, member }: { room: DashboardRoom; member: DashboardMember }) {
+  const { sendSocketEvent } = useSocket();
+  const [confirmationMessage, setConfirmationMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const canBeExcluded = member.role !== "ADMIN" && !member.isBanned;
+
+  async function excludeMember() {
+    if (!window.confirm(`Exclure ${member.username} du salon ${room.name} ?`)) {
+      return;
+    }
+    setErrorMessage("");
+    try {
+      await sendSocketEvent("member:ban", { roomId: room.id, userId: member.id });
+      setConfirmationMessage(`${member.username} a été exclu`);
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+    }
+  }
+
+  return (
+    <li className="flex flex-wrap items-center gap-2">
+      <span className={`size-2 rounded-full ${member.isOnline && !member.isBanned ? "bg-accent" : "bg-border"}`} />
+      <span>{member.username}</span>
+      <span className={member.isBanned ? "text-danger" : "opacity-50"}>{getMemberStatus(member)}</span>
+      {canBeExcluded && (
+        <button type="button" onClick={excludeMember} className="ml-auto cursor-pointer underline hover:text-danger">
+          Exclure
+        </button>
+      )}
+      {confirmationMessage && <p className="w-full text-accent">{confirmationMessage}</p>}
+      {errorMessage && (
+        <p role="alert" className="w-full text-danger">
+          {errorMessage}
+        </p>
+      )}
+    </li>
+  );
 }
 
 function RoomCard({ room }: { room: DashboardRoom }) {
@@ -26,13 +69,7 @@ function RoomCard({ room }: { room: DashboardRoom }) {
       </p>
       <ul className="flex flex-col gap-1 text-sm">
         {room.members.map((member) => (
-          <li key={member.id} className="flex items-center gap-2">
-            <span
-              className={`size-2 rounded-full ${member.isOnline && !member.isBanned ? "bg-accent" : "bg-border"}`}
-            />
-            <span>{member.username}</span>
-            <span className={member.isBanned ? "text-danger" : "opacity-50"}>{getMemberStatus(member)}</span>
-          </li>
+          <MemberRow key={member.id} room={room} member={member} />
         ))}
       </ul>
     </article>
