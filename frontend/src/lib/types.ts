@@ -35,7 +35,9 @@ type MessageDetails = {
   recalledAt: string | null;
 };
 
-export type ServerMessage = MessageDetails & { ciphertext: string; nonce: string };
+export type ServerMessage = MessageDetails & { ciphertext: string; nonce: string; readerNames: string[] };
+
+export type ReaderNamesByMessageId = Record<string, string[]>;
 
 export type Member = { id: string; username: string };
 

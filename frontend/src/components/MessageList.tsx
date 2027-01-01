@@ -1,16 +1,26 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Message } from "@/lib/types";
+import type { Message, ReaderNamesByMessageId } from "@/lib/types";
 import { useSession } from "@/providers/SessionProvider";
 
 function formatSendingTime(sentAt: string) {
   return new Date(sentAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 }
 
-type MessageListProps = { messages: Message[]; isHistoryLoaded: boolean; errorMessage: string };
+type MessageListProps = {
+  messages: Message[];
+  readerNamesByMessageId: ReaderNamesByMessageId;
+  isHistoryLoaded: boolean;
+  errorMessage: string;
+};
 
-export default function MessageList({ messages, isHistoryLoaded, errorMessage }: MessageListProps) {
+export default function MessageList({
+  messages,
+  readerNamesByMessageId,
+  isHistoryLoaded,
+  errorMessage,
+}: MessageListProps) {
   const { currentUser } = useSession();
   const listEndRef = useRef<HTMLDivElement>(null);
   const lastMessageId = messages.at(-1)?.id;
@@ -29,6 +39,7 @@ export default function MessageList({ messages, isHistoryLoaded, errorMessage }:
       <ul className="flex flex-col gap-2">
         {messages.map((message) => {
           const isMine = message.senderId === currentUser.id;
+          const readerNames = readerNamesByMessageId[message.id] ?? [];
           return (
             <li
               key={message.id}
@@ -43,6 +54,9 @@ export default function MessageList({ messages, isHistoryLoaded, errorMessage }:
                 <p className="italic text-danger">Message illisible</p>
               ) : (
                 <p className="whitespace-pre-wrap wrap-anywhere">{message.text}</p>
+              )}
+              {isMine && readerNames.length > 0 && (
+                <p className="text-right text-xs opacity-50">Lu par {readerNames.join(", ")}</p>
               )}
             </li>
           );

@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { decryptText } from "@/lib/crypto";
 import { addMissingById } from "@/lib/lists";
-import type { JoinedRoom, Member, Message, ServerMessage } from "@/lib/types";
+import type { JoinedRoom, Member, Message, ReaderNamesByMessageId, ServerMessage } from "@/lib/types";
 import { useSocket } from "@/providers/SocketProvider";
 
 function addMessage(messages: Message[], newMessage: Message) {
@@ -14,12 +14,22 @@ function addMessage(messages: Message[], newMessage: Message) {
   return [...messages, newMessage].sort((first, second) => first.sentAt.localeCompare(second.sentAt));
 }
 
-// tout ce qui vit dans un salon ouvert : membres, connectes, messages
+// les lectures se cumulent sans jamais revenir en arriere : l'ordre d'arrivee compte pas
+function addReaders(currentReaderNames: ReaderNamesByMessageId, messageIds: string[], readerNames: string[]) {
+  const updatedReaderNames = { ...currentReaderNames };
+  for (const messageId of messageIds) {
+    updatedReaderNames[messageId] = [...new Set([...(updatedReaderNames[messageId] ?? []), ...readerNames])];
+  }
+  return updatedReaderNames;
+}
+
+// tout ce qui vit dans un salon ouvert : membres, connectes, messages, lecteurs
 export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
   const { socket, sendSocketEvent } = useSocket();
   const [members, setMembers] = useState<Member[]>([]);
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [readerNamesByMessageId, setReaderNamesByMessageId] = useState<ReaderNamesByMessageId>({});
   const [historyErrorMessage, setHistoryErrorMessage] = useState("");
   const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
 
@@ -40,6 +50,12 @@ export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
         // avant de dechiffrer, sinon on ecrase une presence plus recente
         setMembers(addMissingById(joinedRoom.members, membersAddedWhileLoading));
         setOnlineUserIds(joinedRoom.onlineUserIds);
+        setReaderNamesByMessageId((currentReaderNames) =>
+          joinedRoom.messages.reduce(
+            (readers, { id, readerNames }) => addReaders(readers, [id], readerNames),
+            currentReaderNames,
+          ),
+        );
         const history = await Promise.all(joinedRoom.messages.map((serverMessage) => openMessage(serverMessage)));
         // on fusionne : des messages ont pu arriver en direct pendant le chargement
         setMessages((currentMessages) => history.reduce(addMessage, currentMessages));
@@ -72,7 +88,16 @@ export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
       }
     }
 
+    function handleMessagesRead(read: { roomId: string; messageIds: string[]; readerName: string }) {
+      if (read.roomId === roomId) {
+        setReaderNamesByMessageId((currentReaderNames) =>
+          addReaders(currentReaderNames, read.messageIds, [read.readerName]),
+        );
+      }
+    }
+
     socket.on("message:new", handleNewMessage);
+    socket.on("message:read", handleMessagesRead);
     socket.on("presence:update", handlePresenceUpdate);
     socket.on("member:added", handleMemberAdded);
     socket.on("connect", joinRoom);
@@ -83,11 +108,12 @@ export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
 
     return () => {
       socket.off("message:new", handleNewMessage);
+      socket.off("message:read", handleMessagesRead);
       socket.off("presence:update", handlePresenceUpdate);
       socket.off("member:added", handleMemberAdded);
       socket.off("connect", joinRoom);
     };
   }, [socket, sendSocketEvent, roomId]);
 
-  return { members, onlineUserIds, messages, isHistoryLoaded, historyErrorMessage };
+  return { members, onlineUserIds, messages, readerNamesByMessageId, isHistoryLoaded, historyErrorMessage };
 }
