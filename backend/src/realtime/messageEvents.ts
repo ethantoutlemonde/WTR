@@ -3,7 +3,8 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { NotificationType, type Prisma, type User } from "../generated/prisma/client.js";
 import { createNotification } from "../notifications/createNotification.js";
-import { handleSocketEvent } from "./handleSocketEvent.js";
+import { handleSocketEvent, RefusedActionError } from "./handleSocketEvent.js";
+import { getRecallRefusalReason } from "./recallRules.js";
 import { getActiveMembership, getRoomChannelName } from "./roomAccess.js";
 
 const sendMessageSchema = z.object({
@@ -17,6 +18,8 @@ const readMessagesSchema = z.object({
   roomId: z.string(),
   messageIds: z.array(z.string()).max(500),
 });
+
+const recallMessageSchema = z.object({ messageId: z.string() });
 
 export const messageDetailsToInclude = {
   sender: { select: { username: true } },
@@ -83,5 +86,23 @@ export function registerMessageEvents(io: Server, socket: Socket) {
       });
     }
     return readMessageIds;
+  });
+
+  handleSocketEvent(socket, "message:recall", recallMessageSchema, async ({ messageId }) => {
+    const message = await prisma.message.findUnique({ where: { id: messageId }, include: messageDetailsToInclude });
+    if (!message) {
+      throw new RefusedActionError("Message introuvable");
+    }
+    await getActiveMembership(message.roomId, currentUser.id);
+
+    // c'est le serveur qui decide, jamais le navigateur
+    const refusalReason = getRecallRefusalReason(message, currentUser.id, new Date());
+    if (refusalReason) {
+      throw new RefusedActionError(refusalReason);
+    }
+
+    // le chiffre est efface : meme en base il reste plus rien a lire
+    await prisma.message.update({ where: { id: messageId }, data: { recalledAt: new Date(), ciphertext: "" } });
+    io.to(getRoomChannelName(message.roomId)).emit("message:recalled", { roomId: message.roomId, messageId });
   });
 }
