@@ -6,7 +6,7 @@ import { NotificationType, type Prisma, type User } from "../generated/prisma/cl
 import { createNotification } from "../notifications/createNotification.js";
 import { handleSocketEvent, RefusedActionError } from "./handleSocketEvent.js";
 import { getRecallRefusalReason } from "./recallRules.js";
-import { getActiveMembership, getRoomChannelName } from "./roomAccess.js";
+import { getActiveMembership, getRoomChannelName, getUserChannelName } from "./roomAccess.js";
 
 const sendMessageSchema = z.object({
   roomId: z.string(),
@@ -21,6 +21,7 @@ const readMessagesSchema = z.object({
 });
 
 const recallMessageSchema = z.object({ messageId: z.string() });
+const typingSchema = z.object({ roomId: z.string() });
 
 export const messageDetailsToInclude = {
   sender: { select: { username: true } },
@@ -47,6 +48,30 @@ async function notifyNewMessage(roomId: string, roomName: string | null, sender:
 
 export function registerMessageEvents(io: Server, socket: Socket) {
   const currentUser: User = socket.data.user;
+  const typingRoomIds = new Set<string>();
+
+  // rien en base. Pas dans le salon (inconnu ou exclu) : on ignore
+  function relayTyping(roomId: string, isTyping: boolean) {
+    const roomChannelName = getRoomChannelName(roomId);
+    if (!socket.rooms.has(roomChannelName)) {
+      return;
+    }
+    if (isTyping) {
+      typingRoomIds.add(roomId);
+    } else {
+      typingRoomIds.delete(roomId);
+    }
+    // except : mes autres onglets ont pas besoin de savoir que j'ecris
+    socket
+      .to(roomChannelName)
+      .except(getUserChannelName(currentUser.id))
+      .emit("typing:update", { roomId, userId: currentUser.id, isTyping });
+  }
+
+  handleSocketEvent(socket, "typing:start", typingSchema, ({ roomId }) => relayTyping(roomId, true));
+  handleSocketEvent(socket, "typing:stop", typingSchema, ({ roomId }) => relayTyping(roomId, false));
+  // onglet ferme en pleine frappe : le navigateur a pas le temps de dire stop
+  socket.on("disconnecting", () => typingRoomIds.forEach((roomId) => relayTyping(roomId, false)));
 
   handleSocketEvent(socket, "message:send", sendMessageSchema, async ({ roomId, ciphertext, nonce }) => {
     // reverifie a chaque envoi : on peut avoir ete exclu entre temps

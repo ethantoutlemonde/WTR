@@ -10,6 +10,7 @@ type SingleFieldFormProps = {
   buttonLabel: string;
   maxLength?: number;
   isDisabled?: boolean;
+  onValueChange?: (value: string) => void;
   // renvoie un message de confirmation, ou "" si y'a rien a dire
   sendValue: (value: string) => Promise<string>;
 };
@@ -21,6 +22,7 @@ export default function SingleFieldForm({
   buttonLabel,
   maxLength,
   isDisabled = false,
+  onValueChange,
   sendValue,
 }: SingleFieldFormProps) {
   const [errorMessage, setErrorMessage] = useState("");
@@ -59,6 +61,7 @@ export default function SingleFieldForm({
             disabled={isDisabled}
             autoComplete="off"
             required
+            onChange={(event) => onValueChange?.(event.target.value)}
           />
         </div>
         <Button type="submit" disabled={isSending || isDisabled}>

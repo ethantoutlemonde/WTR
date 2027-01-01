@@ -9,6 +9,7 @@ import MessageForm from "@/components/MessageForm";
 import MessageList from "@/components/MessageList";
 import { useJoinedRoom } from "@/hooks/useJoinedRoom";
 import { useMarkMessagesAsRead } from "@/hooks/useMarkMessagesAsRead";
+import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import type { Room } from "@/lib/types";
 import { useRooms } from "@/providers/RoomsProvider";
 
@@ -16,6 +17,11 @@ function RoomDiscussion({ room, roomKey }: { room: Room; roomKey: CryptoKey }) {
   const { members, onlineUserIds, messages, readerNamesByMessageId, isHistoryLoaded, historyErrorMessage } =
     useJoinedRoom(room.id, roomKey);
   useMarkMessagesAsRead(room.id, messages, readerNamesByMessageId);
+  const { typingUserIds, reportTypedText } = useTypingIndicator(room.id);
+  // les exclus sont deja hors de members, on retire aussi les hors ligne
+  const typingNames = members
+    .filter((member) => typingUserIds.includes(member.id) && onlineUserIds.includes(member.id))
+    .map((member) => member.username);
 
   return (
     <>
@@ -27,7 +33,14 @@ function RoomDiscussion({ room, roomKey }: { room: Room; roomKey: CryptoKey }) {
         isHistoryLoaded={isHistoryLoaded}
         errorMessage={historyErrorMessage}
       />
-      <MessageForm roomId={room.id} roomKey={roomKey} />
+      <div className="flex flex-col gap-1">
+        {/* toujours la, sinon le champ saute quand le texte apparait */}
+        <p aria-live="polite" className="min-h-5 text-sm opacity-50">
+          {typingNames.length === 1 && `${typingNames[0]} est en train d'écrire...`}
+          {typingNames.length > 1 && `${typingNames.join(", ")} sont en train d'écrire...`}
+        </p>
+        <MessageForm roomId={room.id} roomKey={roomKey} onTextChange={reportTypedText} />
+      </div>
     </>
   );
 }
