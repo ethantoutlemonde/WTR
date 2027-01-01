@@ -27,6 +27,7 @@ function addReaders(currentReaderNames: ReaderNamesByMessageId, messageIds: stri
 export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
   const { socket, sendSocketEvent } = useSocket();
   const [members, setMembers] = useState<Member[]>([]);
+  const [excludedMemberIds, setExcludedMemberIds] = useState<string[]>([]);
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [readerNamesByMessageId, setReaderNamesByMessageId] = useState<ReaderNamesByMessageId>({});
@@ -106,7 +107,14 @@ export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
       }
     }
 
+    function handleMemberBanned(ban: { roomId: string; userId: string }) {
+      if (ban.roomId === roomId) {
+        setExcludedMemberIds((currentIds) => [...currentIds, ban.userId]);
+      }
+    }
+
     socket.on("message:new", handleNewMessage);
+    socket.on("member:banned", handleMemberBanned);
     socket.on("message:recalled", handleMessageRecalled);
     socket.on("message:read", handleMessagesRead);
     socket.on("presence:update", handlePresenceUpdate);
@@ -119,6 +127,7 @@ export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
 
     return () => {
       socket.off("message:new", handleNewMessage);
+      socket.off("member:banned", handleMemberBanned);
       socket.off("message:recalled", handleMessageRecalled);
       socket.off("message:read", handleMessagesRead);
       socket.off("presence:update", handlePresenceUpdate);
@@ -133,7 +142,7 @@ export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
   );
 
   return {
-    members,
+    members: members.filter((member) => !excludedMemberIds.includes(member.id)),
     onlineUserIds,
     messages: messagesWithRecalls,
     readerNamesByMessageId,

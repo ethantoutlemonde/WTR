@@ -34,7 +34,7 @@ function RoomDiscussion({ room, roomKey }: { room: Room; roomKey: CryptoKey }) {
 
 function RoomContent() {
   const { roomId } = useParams<{ roomId: string }>();
-  const { rooms, roomsErrorMessage } = useRooms();
+  const { rooms, excludedRoomIds, roomsErrorMessage } = useRooms();
 
   if (!rooms) {
     return <p>{roomsErrorMessage || "Chargement..."}</p>;
@@ -43,7 +43,11 @@ function RoomContent() {
   if (!room) {
     return (
       <>
-        <p>Salon introuvable.</p>
+        {excludedRoomIds.includes(roomId) ? (
+          <p className="text-danger">Vous avez été exclu de ce salon.</p>
+        ) : (
+          <p>Salon introuvable.</p>
+        )}
         <Link href="/" className="text-accent hover:underline">
           Retour aux salons
         </Link>

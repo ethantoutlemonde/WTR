@@ -10,6 +10,8 @@ import { useSocket } from "@/providers/SocketProvider";
 type RoomsContextValue = {
   // null tant que la liste est pas arrivee
   rooms: Room[] | null;
+  // salons dont on vient d'etre exclu, pour le dire sur la page
+  excludedRoomIds: string[];
   roomsErrorMessage: string;
 };
 
@@ -24,10 +26,12 @@ export function useRooms() {
 }
 
 export default function RoomsProvider({ children }: { children: ReactNode }) {
-  const { privateKey } = useSession();
+  const { currentUser, privateKey } = useSession();
   const { socket, sendSocketEvent } = useSocket();
   const [rooms, setRooms] = useState<Room[] | null>(null);
   const [roomsErrorMessage, setRoomsErrorMessage] = useState("");
+  // range a part : l'exclusion peut arriver pendant que la liste charge
+  const [excludedRoomIds, setExcludedRoomIds] = useState<string[]>([]);
 
   useEffect(() => {
     let isOutdated = false;
@@ -63,17 +67,30 @@ export default function RoomsProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    function handleMemberBanned(ban: { roomId: string; userId: string }) {
+      if (ban.userId === currentUser.id) {
+        setExcludedRoomIds((currentIds) => [...currentIds, ban.roomId]);
+      }
+    }
+
     // a chaque connexion : on rattrape ce qu'on a pu rater pendant une coupure
     socket.on("connect", loadRooms);
     socket.on("room:added", handleRoomAdded);
+    socket.on("member:banned", handleMemberBanned);
 
     return () => {
       isOutdated = true;
       socket.off("connect", loadRooms);
       socket.off("room:added", handleRoomAdded);
+      socket.off("member:banned", handleMemberBanned);
       setRooms(null);
+      setExcludedRoomIds([]);
     };
-  }, [privateKey, socket, sendSocketEvent]);
+  }, [currentUser.id, privateKey, socket, sendSocketEvent]);
 
-  return <RoomsContext value={{ rooms, roomsErrorMessage }}>{children}</RoomsContext>;
+  const visibleRooms = rooms && rooms.filter((room) => !excludedRoomIds.includes(room.id));
+
+  return (
+    <RoomsContext value={{ rooms: visibleRooms, excludedRoomIds, roomsErrorMessage }}>{children}</RoomsContext>
+  );
 }
