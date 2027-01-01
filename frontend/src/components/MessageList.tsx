@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import EncryptedImage from "@/components/EncryptedImage";
 import RecallMessageButton from "@/components/RecallMessageButton";
 import type { Message, ReaderNamesByMessageId } from "@/lib/types";
 import { useSession } from "@/providers/SessionProvider";
@@ -10,6 +11,7 @@ function formatSendingTime(sentAt: string) {
 }
 
 type MessageListProps = {
+  roomKey: CryptoKey;
   messages: Message[];
   readerNamesByMessageId: ReaderNamesByMessageId;
   isHistoryLoaded: boolean;
@@ -17,6 +19,7 @@ type MessageListProps = {
 };
 
 export default function MessageList({
+  roomKey,
   messages,
   readerNamesByMessageId,
   isHistoryLoaded,
@@ -55,6 +58,8 @@ export default function MessageList({
                 <p className="italic opacity-50">Message rappelé par {message.senderName}</p>
               ) : message.text === null ? (
                 <p className="italic text-danger">Message illisible</p>
+              ) : message.hasImage ? (
+                <EncryptedImage messageId={message.id} roomKey={roomKey} fileName={message.text} />
               ) : (
                 <p className="whitespace-pre-wrap wrap-anywhere">{message.text}</p>
               )}
@@ -67,7 +72,7 @@ export default function MessageList({
         })}
       </ul>
       {/* la marge laisse le champ de saisie visible sous le dernier message */}
-      <div ref={listEndRef} className="scroll-mb-32" />
+      <div ref={listEndRef} className="scroll-mb-40" />
     </div>
   );
 }

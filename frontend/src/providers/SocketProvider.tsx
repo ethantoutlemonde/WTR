@@ -5,13 +5,19 @@ import { io, type Socket } from "socket.io-client";
 import { API_URL } from "@/lib/api";
 
 const ACKNOWLEDGEMENT_TIMEOUT_IN_MILLISECONDS = 5000;
+// une image de 4 Mo met bien plus longtemps qu'un texte
+export const IMAGE_TIMEOUT_IN_MILLISECONDS = 60_000;
 const RETRY_DELAY_IN_MILLISECONDS = 3000;
 
 type SocketResponse<ResponseData> = { ok: true; data: ResponseData } | { ok: false; reason: string };
 type SocketContextValue = {
   socket: Socket;
   isConnectionLost: boolean;
-  sendSocketEvent: <ResponseData>(eventName: string, payload?: unknown) => Promise<ResponseData>;
+  sendSocketEvent: <ResponseData>(
+    eventName: string,
+    payload?: unknown,
+    timeoutInMilliseconds?: number,
+  ) => Promise<ResponseData>;
 };
 
 const SocketContext = createContext<SocketContextValue | null>(null);
@@ -61,11 +67,15 @@ export default function SocketProvider({ children }: { children: ReactNode }) {
   }, [socket]);
 
   const sendSocketEvent = useCallback(
-    async <ResponseData,>(eventName: string, payload?: unknown) => {
+    async <ResponseData,>(
+      eventName: string,
+      payload?: unknown,
+      timeoutInMilliseconds = ACKNOWLEDGEMENT_TIMEOUT_IN_MILLISECONDS,
+    ) => {
       // sans contenu on envoie rien, sinon le back recoit null
       const eventArguments = payload === undefined ? [] : [payload];
       const response: SocketResponse<ResponseData> = await socket
-        .timeout(ACKNOWLEDGEMENT_TIMEOUT_IN_MILLISECONDS)
+        .timeout(timeoutInMilliseconds)
         .emitWithAck(eventName, ...eventArguments)
         .catch(() => {
           throw new Error("Le serveur ne répond pas");

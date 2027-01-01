@@ -77,14 +77,17 @@ model RoomMembership {
 }
 
 model Message {
-  id         String    @id @default(cuid())
-  roomId     String
-  senderId   String
+  id              String    @id @default(cuid())
+  roomId          String
+  senderId        String
   // le serveur voit que du chiffre
-  ciphertext String
-  nonce      String
-  sentAt     DateTime  @default(now())
-  recalledAt DateTime?
+  ciphertext      String
+  nonce           String
+  sentAt          DateTime  @default(now())
+  recalledAt      DateTime?
+  // si image : ciphertext contient le nom du fichier
+  imageCiphertext Bytes?
+  imageNonce      String?
 
   room   Room          @relation(fields: [roomId], references: [id])
   sender User          @relation(fields: [senderId], references: [id])

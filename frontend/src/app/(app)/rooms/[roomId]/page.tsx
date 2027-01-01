@@ -25,9 +25,10 @@ function RoomDiscussion({ room, roomKey }: { room: Room; roomKey: CryptoKey }) {
 
   return (
     <>
-      <MemberList members={members} onlineUserIds={onlineUserIds} />
+      <MemberList members={members} onlineUserIds={onlineUserIds} canWriteInPrivate={room.type === "GROUP"} />
       {room.type === "GROUP" && <InviteMemberForm roomId={room.id} roomKey={roomKey} />}
       <MessageList
+        roomKey={roomKey}
         messages={messages}
         readerNamesByMessageId={readerNamesByMessageId}
         isHistoryLoaded={isHistoryLoaded}

@@ -5,9 +5,9 @@ import { prisma } from "../db.js";
 import { NotificationType, RoomType, type Prisma, type User } from "../generated/prisma/client.js";
 import { createNotification } from "../notifications/createNotification.js";
 import { handleSocketEvent, RefusedActionError } from "./handleSocketEvent.js";
-import { messageDetailsToInclude, toClientMessage } from "./messageEvents.js";
+import { messageQueryOptions, toClientMessage } from "./messageEvents.js";
 import { filterOnlineUserIds, sendPresenceUpdate } from "./presence.js";
-import { getActiveMembership, getRoomChannelName, getUserChannelName } from "./roomAccess.js";
+import { getActiveMembership, getDirectKey, getRoomChannelName, getUserChannelName } from "./roomAccess.js";
 
 // la cle du salon chiffree pour une personne
 const memberKeySchema = z.object({
@@ -16,32 +16,113 @@ const memberKeySchema = z.object({
   wrappedKeyNonce: z.string().min(1).max(200),
 });
 
-const createRoomSchema = z.object({
-  type: z.literal(RoomType.GROUP),
-  name: z.string().trim(),
-  members: z.array(memberKeySchema),
-});
+// une conversation privee a pas de nom
+const createRoomSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal(RoomType.GROUP), name: z.string().trim(), members: z.array(memberKeySchema) }),
+  z.object({ type: z.literal(RoomType.DIRECT), members: z.array(memberKeySchema) }),
+]);
 
 const inviteMemberSchema = memberKeySchema.extend({ roomId: z.string() });
 const findUserSchema = z.object({ emailOrUsername: z.string().trim() });
 const joinRoomSchema = z.object({ roomId: z.string() });
 const HISTORY_LENGTH = 100;
 
-const roomDetailsToInclude = { room: true, wrappedBy: { select: { publicKey: true } } } as const;
-type MembershipWithRoom = Prisma.RoomMembershipGetPayload<{ include: typeof roomDetailsToInclude }>;
+// les autres membres servent a nommer les conversations privees
+function getRoomDetailsToInclude(userId: string) {
+  return {
+    room: {
+      include: {
+        memberships: { where: { userId: { not: userId } }, select: { user: { select: { id: true, username: true } } } },
+      },
+    },
+    wrappedBy: { select: { publicKey: true } },
+  } as const;
+}
+type MembershipWithRoom = Prisma.RoomMembershipGetPayload<{ include: ReturnType<typeof getRoomDetailsToInclude> }>;
 
 // meme format pour room:list et room:added
 function toClientRoom({ room, wrappedKey, wrappedKeyNonce, wrappedBy }: MembershipWithRoom) {
-  const { id, name, type } = room;
-  return { id, name, type, wrappedKey, wrappedKeyNonce, wrapperPublicKey: wrappedBy.publicKey };
+  const { id, name, type, memberships } = room;
+  const otherMember = type === RoomType.DIRECT ? memberships[0].user : null;
+  return { id, name, type, otherMember, wrappedKey, wrappedKeyNonce, wrapperPublicKey: wrappedBy.publicKey };
 }
 
 function findActiveMemberships(userId: string) {
   return prisma.roomMembership.findMany({
     where: { userId, bannedAt: null },
-    include: roomDetailsToInclude,
+    include: getRoomDetailsToInclude(userId),
     orderBy: { room: { createdAt: "asc" } },
   });
+}
+
+// tous ses onglets rejoignent le salon et l'ajoutent a leur liste
+function sendRoomToUser(io: Server, membership: MembershipWithRoom) {
+  const userChannelName = getUserChannelName(membership.userId);
+  io.in(userChannelName).socketsJoin(getRoomChannelName(membership.roomId));
+  io.to(userChannelName).emit("room:added", toClientRoom(membership));
+}
+
+type MemberKey = z.infer<typeof memberKeySchema>;
+
+// renvoie la conversation existante s'il y en a deja une
+async function createDirectRoom(io: Server, currentUser: User, members: MemberKey[]): Promise<ReturnType<typeof toClientRoom>> {
+  const memberIds = members.map((member) => member.userId);
+  const otherUserId = memberIds.find((userId) => userId !== currentUser.id);
+  if (members.length !== 2 || !memberIds.includes(currentUser.id) || !otherUserId) {
+    throw new RefusedActionError("Une conversation privée se fait à deux");
+  }
+
+  const directKey = getDirectKey(memberIds);
+  const existingMembership = await prisma.roomMembership.findFirst({
+    where: { userId: currentUser.id, room: { directKey } },
+    include: getRoomDetailsToInclude(currentUser.id),
+  });
+  if (existingMembership) {
+    return toClientRoom(existingMembership);
+  }
+
+  const sharedRoom = await prisma.room.findFirst({
+    where: {
+      type: RoomType.GROUP,
+      AND: memberIds.map((userId) => ({ memberships: { some: { userId, bannedAt: null } } })),
+    },
+  });
+  if (!sharedRoom) {
+    throw new RefusedActionError("Il faut un salon en commun avec cette personne");
+  }
+
+  const room = await prisma.room
+    .create({
+      data: {
+        type: RoomType.DIRECT,
+        directKey,
+        // c'est moi qui ai chiffre les 2 cles
+        memberships: { create: members.map((member) => ({ ...member, wrappedById: currentUser.id })) },
+      },
+    })
+    // P2002 : l'autre l'a creee en meme temps, la contrainte unique nous arrete
+    .catch((error) => {
+      if (error.code !== "P2002") {
+        throw error;
+      }
+      return null;
+    });
+  if (!room) {
+    // elle existe maintenant, on la renvoie
+    return createDirectRoom(io, currentUser, members);
+  }
+  const memberships = await Promise.all(
+    memberIds.map((userId) =>
+      prisma.roomMembership.findUniqueOrThrow({
+        where: { roomId_userId: { roomId: room.id, userId } },
+        include: getRoomDetailsToInclude(userId),
+      }),
+    ),
+  );
+  memberships.forEach((membership) => sendRoomToUser(io, membership));
+  await sendPresenceUpdate(io, room.id);
+
+  return toClientRoom(memberships.find((membership) => membership.userId === currentUser.id)!);
 }
 
 export async function joinActiveRooms(socket: Socket, userId: string) {
@@ -66,7 +147,12 @@ export function registerRoomEvents(io: Server, socket: Socket) {
     return memberships.map(toClientRoom);
   });
 
-  handleSocketEvent(socket, "room:create", createRoomSchema, async ({ type, name, members }) => {
+  handleSocketEvent(socket, "room:create", createRoomSchema, async (newRoom) => {
+    if (newRoom.type === RoomType.DIRECT) {
+      return createDirectRoom(io, currentUser, newRoom.members);
+    }
+
+    const { type, name, members } = newRoom;
     if (name.length < 1 || name.length > 50) {
       throw new RefusedActionError("Le nom doit faire entre 1 et 50 caractères");
     }
@@ -84,18 +170,13 @@ export function registerRoomEvents(io: Server, socket: Socket) {
         wrappedKey: creator.wrappedKey,
         wrappedKeyNonce: creator.wrappedKeyNonce,
       },
-      include: roomDetailsToInclude,
+      include: getRoomDetailsToInclude(currentUser.id),
     });
-    const createdRoom = toClientRoom(membership);
-
-    // tous mes onglets, pas que celui qui a cree
-    const userChannelName = getUserChannelName(currentUser.id);
-    io.in(userChannelName).socketsJoin(getRoomChannelName(createdRoom.id));
-    io.to(userChannelName).emit("room:added", createdRoom);
-    await sendPresenceUpdate(io, createdRoom.id);
+    sendRoomToUser(io, membership);
+    await sendPresenceUpdate(io, membership.roomId);
     sendDashboardToAdmins();
 
-    return createdRoom;
+    return toClientRoom(membership);
   });
 
   // a l'ouverture d'un salon : ses membres et ses derniers messages
@@ -107,7 +188,7 @@ export function registerRoomEvents(io: Server, socket: Socket) {
       where: { roomId },
       orderBy: { sentAt: "desc" },
       take: HISTORY_LENGTH,
-      include: messageDetailsToInclude,
+      ...messageQueryOptions,
     });
     // membres lus en dernier, pour rater le moins d'invitations possible
     const memberships = await prisma.roomMembership.findMany({
@@ -154,15 +235,12 @@ export function registerRoomEvents(io: Server, socket: Socket) {
 
     const membership = await prisma.roomMembership.create({
       data: { roomId, userId, wrappedById: currentUser.id, ...wrappedRoomKey },
-      include: roomDetailsToInclude,
+      include: getRoomDetailsToInclude(userId),
     });
 
-    const invitedChannelName = getUserChannelName(userId);
-    const roomChannelName = getRoomChannelName(roomId);
     const member = { id: invitedUser.id, username: invitedUser.username };
-    io.in(invitedChannelName).socketsJoin(roomChannelName);
-    io.to(invitedChannelName).emit("room:added", toClientRoom(membership));
-    io.to(roomChannelName).emit("member:added", { roomId, member });
+    sendRoomToUser(io, membership);
+    io.to(getRoomChannelName(roomId)).emit("member:added", { roomId, member });
     await sendPresenceUpdate(io, roomId);
     sendDashboardToAdmins();
     await createNotification(userId, NotificationType.ROOM_INVITATION, {

@@ -1,6 +1,7 @@
 import argon2 from "argon2";
 import { prisma } from "../src/db.js";
 import { NotificationType, Role, RoomType } from "../src/generated/prisma/client.js";
+import { getDirectKey } from "../src/realtime/roomAccess.js";
 import {
   encryptPrivateKeyWithPassword,
   encryptText,
@@ -16,8 +17,16 @@ const accounts = [
   { email: "bob@wtr.local", username: "bob", password: "user1234", role: Role.USER },
 ];
 
+type SeededRoom = {
+  name: string | null;
+  creatorName: string;
+  memberNames: string[];
+  messages: { senderName: string; minutesAgo: number; text: string; readByNames?: string[]; isRecalled?: boolean }[];
+};
+
 // l'admin est pas dans "Equipe securite" : il voit l'activite mais peut rien lire
-const rooms = [
+// name a null = conversation privee
+const rooms: SeededRoom[] = [
   {
     name: "General",
     creatorName: "admin",
@@ -44,6 +53,16 @@ const rooms = [
       { senderName: "alice", minutesAgo: 170, text: "Oui, toujours la même. La limite d'essais a bien tenu." },
       { senderName: "bob", minutesAgo: 120, text: "Je la bloque au niveau du pare-feu." },
       { senderName: "alice", minutesAgo: 30, text: "Parfait, je le note dans le compte rendu." },
+    ],
+  },
+  {
+    name: null,
+    creatorName: "alice",
+    memberNames: ["alice", "admin"],
+    messages: [
+      { senderName: "alice", minutesAgo: 80, text: "Tu as deux minutes pour relire le compte rendu ?" },
+      { senderName: "admin", minutesAgo: 75, text: "Oui, envoie-le moi ici.", readByNames: ["alice"] },
+      { senderName: "alice", minutesAgo: 70, text: "Je le finis et je te le passe." },
     ],
   },
 ];
@@ -79,6 +98,8 @@ const seededNotifications = [
 async function buildUser({ password, ...account }: (typeof accounts)[number]) {
   const { publicKey, privateKey } = await generateIdentityKeyPair();
   const data = {
+    // id choisi ici, la conversation privee en a besoin
+    id: crypto.randomUUID(),
     ...account,
     passwordHash: await argon2.hash(password),
     publicKey: JSON.stringify(await crypto.subtle.exportKey("jwk", publicKey)),
@@ -93,7 +114,7 @@ function getDateMinutesAgo(minutes: number) {
   return new Date(Date.now() - minutes * 60_000);
 }
 
-async function buildRoomData(room: (typeof rooms)[number], users: Awaited<ReturnType<typeof buildUser>>[]) {
+async function buildRoomData(room: SeededRoom, users: Awaited<ReturnType<typeof buildUser>>[]) {
   const findUser = (username: string) => users.find((user) => user.username === username)!;
   const roomKey = await generateRoomKey();
   const creator = findUser(room.creatorName);
@@ -118,7 +139,8 @@ async function buildRoomData(room: (typeof rooms)[number], users: Awaited<Return
 
   return {
     name: room.name,
-    type: RoomType.GROUP,
+    type: room.name ? RoomType.GROUP : RoomType.DIRECT,
+    directKey: room.name ? null : getDirectKey(room.memberNames.map((memberName) => findUser(memberName).data.id)),
     // cree juste avant son 1er message, ca donne aussi l'ordre de la liste
     createdAt: getDateMinutesAgo(room.messages[0].minutesAgo + 5),
     memberships: { create: memberships },
@@ -155,7 +177,9 @@ async function main() {
     const roomIdsByName = new Map<string, string>();
     for (const roomData of roomsData) {
       const room = await transaction.room.create({ data: roomData });
-      roomIdsByName.set(roomData.name, room.id);
+      if (roomData.name) {
+        roomIdsByName.set(roomData.name, room.id);
+      }
     }
     for (const { username, type, minutesAgo, roomName, ...names } of seededNotifications) {
       await transaction.notification.create({

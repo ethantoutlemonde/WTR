@@ -12,19 +12,21 @@ export type LoginResponse = EncryptedPrivateKey & { user: User };
 
 type RoomDetails = {
   id: string;
-  name: string | null;
   type: "GROUP" | "DIRECT";
 };
 
 // tel que le serveur l'envoie, cle encore chiffree
 export type ServerRoom = RoomDetails & {
+  name: string | null;
+  // rempli que pour une conversation privee
+  otherMember: Member | null;
   wrappedKey: string;
   wrappedKeyNonce: string;
   wrapperPublicKey: string;
 };
 
 // roomKey a null si on arrive pas a la dechiffrer
-export type Room = RoomDetails & { roomKey: CryptoKey | null };
+export type Room = RoomDetails & { name: string; roomKey: CryptoKey | null };
 
 type MessageDetails = {
   id: string;
@@ -33,6 +35,8 @@ type MessageDetails = {
   senderName: string;
   sentAt: string;
   recalledAt: string | null;
+  // si oui, le texte est le nom du fichier
+  hasImage: boolean;
 };
 
 export type ServerMessage = MessageDetails & { ciphertext: string; nonce: string; readerNames: string[] };

@@ -16,6 +16,8 @@ export function createSocketServer(httpServer: HttpServer) {
   const io = new Server(httpServer, {
     transports: ["websocket"],
     cors: config.cors,
+    // 1 Mo par defaut, au dela la connexion saute sans explication. Marge pour les images de 4 Mo
+    maxHttpBufferSize: 5 * 1024 * 1024,
   });
 
   io.use(async (socket, next) => {
