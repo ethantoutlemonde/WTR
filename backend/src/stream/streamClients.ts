@@ -48,6 +48,10 @@ export function sendToEveryone(eventName: string, data: unknown) {
   sendToClients(() => true, eventName, data);
 }
 
+export function hasAdminStream() {
+  return [...streamClients].some(({ user }) => user.role === Role.ADMIN);
+}
+
 export function sendToAdmins(eventName: string, data: unknown) {
   sendToClients((user) => user.role === Role.ADMIN, eventName, data);
 }

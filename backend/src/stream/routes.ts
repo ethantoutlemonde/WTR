@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { sendDashboardToAdmins } from "../dashboard/dashboard.js";
+import { sendDashboardToAdmins, updateDashboardRefresh } from "../dashboard/dashboard.js";
 import { Role, type User } from "../generated/prisma/client.js";
 import { requireUser } from "../middlewares/auth.js";
 import { findLatestNews } from "../news/routes.js";
@@ -19,5 +19,8 @@ streamRouter.get("/", requireUser, async (_req, res) => {
   sendToStream(res, "notification:list", await findLatestNotifications(currentUser.id));
   if (currentUser.role === Role.ADMIN) {
     sendDashboardToAdmins();
+    updateDashboardRefresh();
+    // apres celui de addStreamClient, donc le flux est deja retire de la liste
+    res.on("close", updateDashboardRefresh);
   }
 });
