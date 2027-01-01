@@ -3,9 +3,10 @@ import { Router, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import type { User } from "../generated/prisma/client.js";
+import { NotificationType, type User } from "../generated/prisma/client.js";
 import { requireUser } from "../middlewares/auth.js";
 import { HttpError } from "../middlewares/error.js";
+import { createNotification } from "../notifications/createNotification.js";
 import {
   createSessionToken,
   SESSION_COOKIE_NAME,
@@ -84,6 +85,9 @@ authRouter.post("/login", loginRateLimiter, async (req, res) => {
   if (!user || !(await argon2.verify(user.passwordHash, password))) {
     throw new HttpError(401, "Email ou mot de passe incorrect");
   }
+
+  // les sessions deja ouvertes sont prevenues
+  await createNotification(user.id, NotificationType.NEW_LOGIN, {});
 
   setSessionCookie(res, user);
   res.json({
