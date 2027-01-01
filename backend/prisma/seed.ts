@@ -24,10 +24,13 @@ const rooms = [
     memberNames: ["admin", "alice", "bob"],
     messages: [
       { senderName: "admin", minutesAgo: 290, text: "Bonjour à tous, ce salon sert aux annonces de l'équipe." },
-      { senderName: "alice", minutesAgo: 285, text: "Salut ! Tout s'affiche bien de mon côté." },
+      // deja lu : montre le refus de rappel
+      { senderName: "alice", minutesAgo: 285, text: "Salut ! Tout s'affiche bien de mon côté.", readByNames: ["bob"] },
       { senderName: "bob", minutesAgo: 270, text: "Hello, pareil ici. On fait le point cet après-midi ?" },
       { senderName: "admin", minutesAgo: 200, text: "Oui. Pensez à mettre à jour vos postes avant vendredi." },
+      // pas lu et vieux : refus "delai depasse", tant que bob ou admin a pas ouvert le salon
       { senderName: "alice", minutesAgo: 90, text: "C'est fait pour le mien." },
+      { senderName: "alice", minutesAgo: 60, text: "Message envoyé par erreur.", isRecalled: true },
       { senderName: "bob", minutesAgo: 45, text: "Le mien redémarre, je confirme juste après." },
     ],
   },
@@ -103,10 +106,13 @@ async function buildRoomData(room: (typeof rooms)[number], users: Awaited<Return
     })),
   );
   const messages = await Promise.all(
-    room.messages.map(async ({ senderName, minutesAgo, text }) => ({
+    room.messages.map(async ({ senderName, minutesAgo, text, readByNames = [], isRecalled }) => ({
       sender: { connect: { username: senderName } },
       sentAt: getDateMinutesAgo(minutesAgo),
       ...(await encryptText(roomKey, text)),
+      // rappele : le chiffre est efface, comme en vrai
+      ...(isRecalled && { ciphertext: "", recalledAt: getDateMinutesAgo(minutesAgo - 1) }),
+      reads: { create: readByNames.map((username) => ({ user: { connect: { username } } })) },
     })),
   );
 

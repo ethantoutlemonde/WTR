@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import RecallMessageButton from "@/components/RecallMessageButton";
 import type { Message, ReaderNamesByMessageId } from "@/lib/types";
 import { useSession } from "@/providers/SessionProvider";
 
@@ -50,14 +51,17 @@ export default function MessageList({
               <p className="text-sm">
                 <span className="font-semibold text-accent">{message.senderName}</span> {formatSendingTime(message.sentAt)}
               </p>
-              {message.text === null ? (
+              {message.isRecalled ? (
+                <p className="italic opacity-50">Message rappelé par {message.senderName}</p>
+              ) : message.text === null ? (
                 <p className="italic text-danger">Message illisible</p>
               ) : (
                 <p className="whitespace-pre-wrap wrap-anywhere">{message.text}</p>
               )}
-              {isMine && readerNames.length > 0 && (
+              {isMine && !message.isRecalled && readerNames.length > 0 && (
                 <p className="text-right text-xs opacity-50">Lu par {readerNames.join(", ")}</p>
               )}
+              {isMine && <RecallMessageButton messageId={message.id} isRecalled={message.isRecalled} />}
             </li>
           );
         })}

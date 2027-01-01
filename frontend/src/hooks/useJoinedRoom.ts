@@ -30,13 +30,15 @@ export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [readerNamesByMessageId, setReaderNamesByMessageId] = useState<ReaderNamesByMessageId>({});
+  // ranges a part comme les lecteurs : un rappel peut arriver avant son message
+  const [recalledMessageIds, setRecalledMessageIds] = useState<string[]>([]);
   const [historyErrorMessage, setHistoryErrorMessage] = useState("");
   const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
 
   // useEffectEvent : la cle change d'objet a chaque reconnexion, faut pas relancer l'effet pour ca
   const openMessage = useEffectEvent(async ({ ciphertext, nonce, ...message }: ServerMessage): Promise<Message> => {
     const text = await decryptText(roomKey, ciphertext, nonce).catch(() => null);
-    return { ...message, text };
+    return { ...message, text, isRecalled: message.recalledAt !== null };
   });
 
   useEffect(() => {
@@ -56,6 +58,8 @@ export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
             currentReaderNames,
           ),
         );
+        const recalledIdsInHistory = joinedRoom.messages.filter((message) => message.recalledAt).map(({ id }) => id);
+        setRecalledMessageIds((currentIds) => [...currentIds, ...recalledIdsInHistory]);
         const history = await Promise.all(joinedRoom.messages.map((serverMessage) => openMessage(serverMessage)));
         // on fusionne : des messages ont pu arriver en direct pendant le chargement
         setMessages((currentMessages) => history.reduce(addMessage, currentMessages));
@@ -96,7 +100,14 @@ export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
       }
     }
 
+    function handleMessageRecalled(recall: { roomId: string; messageId: string }) {
+      if (recall.roomId === roomId) {
+        setRecalledMessageIds((currentIds) => [...currentIds, recall.messageId]);
+      }
+    }
+
     socket.on("message:new", handleNewMessage);
+    socket.on("message:recalled", handleMessageRecalled);
     socket.on("message:read", handleMessagesRead);
     socket.on("presence:update", handlePresenceUpdate);
     socket.on("member:added", handleMemberAdded);
@@ -108,6 +119,7 @@ export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
 
     return () => {
       socket.off("message:new", handleNewMessage);
+      socket.off("message:recalled", handleMessageRecalled);
       socket.off("message:read", handleMessagesRead);
       socket.off("presence:update", handlePresenceUpdate);
       socket.off("member:added", handleMemberAdded);
@@ -115,5 +127,17 @@ export function useJoinedRoom(roomId: string, roomKey: CryptoKey) {
     };
   }, [socket, sendSocketEvent, roomId]);
 
-  return { members, onlineUserIds, messages, readerNamesByMessageId, isHistoryLoaded, historyErrorMessage };
+  // le texte d'un message rappele disparait chez tout le monde
+  const messagesWithRecalls = messages.map((message) =>
+    recalledMessageIds.includes(message.id) ? { ...message, text: null, isRecalled: true } : message,
+  );
+
+  return {
+    members,
+    onlineUserIds,
+    messages: messagesWithRecalls,
+    readerNamesByMessageId,
+    isHistoryLoaded,
+    historyErrorMessage,
+  };
 }

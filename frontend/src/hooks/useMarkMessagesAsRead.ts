@@ -21,7 +21,7 @@ export function useMarkMessagesAsRead(
     .filter(
       (message) =>
         message.senderId !== currentUser.id &&
-        !message.recalledAt &&
+        !message.isRecalled &&
         !readerNamesByMessageId[message.id]?.includes(currentUser.username),
     )
     .map((message) => message.id);
