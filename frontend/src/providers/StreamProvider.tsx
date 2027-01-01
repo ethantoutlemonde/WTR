@@ -12,7 +12,7 @@ import {
 } from "react";
 import { API_URL } from "@/lib/api";
 import { addMissingById } from "@/lib/lists";
-import type { News, UserNotification } from "@/lib/types";
+import type { DashboardData, News, UserNotification } from "@/lib/types";
 
 const RETRY_DELAY_IN_MILLISECONDS = 3000;
 
@@ -23,6 +23,8 @@ type StreamContextValue = {
   // arrivees en direct, pas encore affichees jusqu'au bout
   toastNotifications: UserNotification[];
   removeToast: (notificationId: string) => void;
+  // toujours null si on est pas admin
+  dashboard: DashboardData | null;
 };
 
 const StreamContext = createContext<StreamContextValue | null>(null);
@@ -54,6 +56,7 @@ export default function StreamProvider({ children }: { children: ReactNode }) {
   const [newsList, setNewsList] = useState<News[] | null>(null);
   const [notifications, setNotifications] = useState<UserNotification[] | null>(null);
   const [toastNotifications, setToastNotifications] = useState<UserNotification[]>([]);
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
 
   const removeToast = useCallback((notificationId: string) => {
     setToastNotifications((currentToasts) => currentToasts.filter((toast) => toast.id !== notificationId));
@@ -74,6 +77,7 @@ export default function StreamProvider({ children }: { children: ReactNode }) {
       listenToStreamList(eventSource, "news", setNewsList);
       listenToStreamList(eventSource, "notification", setNotifications);
       eventSource.addEventListener("notification:new", addToast);
+      eventSource.addEventListener("dashboard", (event) => setDashboard(JSON.parse(event.data)));
       eventSource.onerror = () => {
         // il retente tout seul, sauf quand la reponse est pas un 200 (502 pendant un redemarrage)
         if (eventSource.readyState === EventSource.CLOSED) {
@@ -91,10 +95,13 @@ export default function StreamProvider({ children }: { children: ReactNode }) {
       setNewsList(null);
       setNotifications(null);
       setToastNotifications([]);
+      setDashboard(null);
     };
   }, []);
 
   return (
-    <StreamContext value={{ newsList, notifications, toastNotifications, removeToast }}>{children}</StreamContext>
+    <StreamContext value={{ newsList, notifications, toastNotifications, removeToast, dashboard }}>
+      {children}
+    </StreamContext>
   );
 }

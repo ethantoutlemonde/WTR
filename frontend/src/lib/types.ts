@@ -63,3 +63,14 @@ export type UserNotification = {
   readAt: string | null;
   createdAt: string;
 };
+
+export type DashboardRoom = {
+  id: string;
+  name: string;
+  messageCount: number;
+  messagesPerMinute: number;
+  members: { id: string; username: string; role: User["role"]; isOnline: boolean; isBanned: boolean }[];
+};
+
+// recu par les admins seulement
+export type DashboardData = { connectedUserCount: number; rooms: DashboardRoom[] };
