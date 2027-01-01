@@ -19,6 +19,13 @@ enum RoomType {
   DIRECT
 }
 
+enum NotificationType {
+  NEW_MESSAGE
+  ROOM_INVITATION
+  ROOM_EXCLUSION
+  NEW_LOGIN
+}
+
 model User {
   id                  String   @id @default(cuid())
   email               String   @unique
@@ -31,10 +38,11 @@ model User {
   privateKeySalt      String
   createdAt           DateTime @default(now())
 
-  memberships RoomMembership[] @relation("member")
-  wrappedKeys RoomMembership[] @relation("wrappedBy")
-  messages    Message[]
-  news        News[]
+  memberships   RoomMembership[] @relation("member")
+  wrappedKeys   RoomMembership[] @relation("wrappedBy")
+  messages      Message[]
+  news          News[]
+  notifications Notification[]
 }
 
 model Room {
@@ -92,4 +100,18 @@ model News {
   publishedAt DateTime @default(now())
 
   author User @relation(fields: [authorId], references: [id])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  // de quoi faire la phrase (salon, pseudo), jamais le contenu d'un message
+  payload   Json
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
 }

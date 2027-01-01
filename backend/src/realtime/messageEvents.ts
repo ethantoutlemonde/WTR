@@ -1,7 +1,8 @@
 import type { Server, Socket } from "socket.io";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import type { Prisma, User } from "../generated/prisma/client.js";
+import { NotificationType, type Prisma, type User } from "../generated/prisma/client.js";
+import { createNotification } from "../notifications/createNotification.js";
 import { handleSocketEvent } from "./handleSocketEvent.js";
 import { getActiveMembership, getRoomChannelName } from "./roomAccess.js";
 
@@ -20,12 +21,24 @@ export function toClientMessage({ sender, ...message }: MessageWithSender) {
   return { ...message, senderName: sender.username };
 }
 
+// tous les membres sauf l'auteur
+async function notifyNewMessage(roomId: string, roomName: string | null, sender: User) {
+  const memberships = await prisma.roomMembership.findMany({
+    where: { roomId, bannedAt: null, userId: { not: sender.id } },
+    select: { userId: true },
+  });
+  const payload = { roomId, roomName, senderName: sender.username };
+  await Promise.all(
+    memberships.map((membership) => createNotification(membership.userId, NotificationType.NEW_MESSAGE, payload)),
+  );
+}
+
 export function registerMessageEvents(io: Server, socket: Socket) {
   const currentUser: User = socket.data.user;
 
   handleSocketEvent(socket, "message:send", sendMessageSchema, async ({ roomId, ciphertext, nonce }) => {
     // reverifie a chaque envoi : on peut avoir ete exclu entre temps
-    await getActiveMembership(roomId, currentUser.id);
+    const { room } = await getActiveMembership(roomId, currentUser.id);
 
     const message = await prisma.message.create({
       data: { roomId, senderId: currentUser.id, ciphertext, nonce },
@@ -33,6 +46,8 @@ export function registerMessageEvents(io: Server, socket: Socket) {
     });
     const clientMessage = toClientMessage(message);
     io.to(getRoomChannelName(roomId)).emit("message:new", clientMessage);
+    // pas de await : l'auteur attend pas apres les notifs des autres
+    notifyNewMessage(roomId, room.name, currentUser).catch((error) => console.error("[notification]", error));
 
     return clientMessage;
   });
